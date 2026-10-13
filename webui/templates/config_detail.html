@@ -1,35 +1,35 @@
 {% extends "base.html" %}
 
-{% block title %}{{ filename }} - 配置详情{% endblock %}
+{% block title %}{{ filename }} - {{ _('config_detail.page_title') }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
-    <h1>配置文件详情</h1>
+    <h1>{{ _('config_detail.title') }}</h1>
     <p class="subtitle">{{ filename }}</p>
     <div class="header-actions">
-        <a href="{{ url_for('config_page') }}" class="btn-back">&#8592; 返回配置列表</a>
+        <a href="{{ url_for('config_page') }}" class="btn-back">&#8592; {{ _('config_detail.back') }}</a>
     </div>
 </div>
 
 <div class="warning-box">
-    <strong>说明：</strong> 这是调优后的配置参数，可以根据业务场景对参数值进行修改，修改后点击「保存修改」。
+    <strong>{{ _('common.explanation') }}</strong> {{ _('config_detail.hint') }}
 </div>
 
 <div class="config-detail">
     <div class="config-editor">
-        <h3>文件内容</h3>
+        <h3>{{ _('config_detail.content_title') }}</h3>
         <textarea id="config-content" class="code-editor" rows="20">{{ content }}</textarea>
     </div>
     
     <div class="config-actions-bar">
         <button class="btn-primary" onclick="saveConfig()">
-            &#128190; 保存修改
+            &#128190; {{ _('config_detail.save') }}
         </button>
         <button class="btn-secondary" onclick="executeConfig()">
-            &#9654; 执行此配置
+            &#9654; {{ _('config_detail.execute') }}
         </button>
         <button class="btn-danger" onclick="deleteConfig()">
-            &#128465; 删除文件
+            &#128465; {{ _('config_detail.delete') }}
         </button>
     </div>
 </div>
@@ -50,13 +50,13 @@ function saveConfig() {
     .then(r => r.json())
     .then(data => {
         if (data.success) {
-            alert('配置文件已保存');
+            alert(t('js.config_saved'));
         } else {
-            alert('保存失败: ' + data.error);
+            alert(t('js.save_failed', {error: data.error}));
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
     });
 }
 
@@ -71,18 +71,18 @@ function executeConfig() {
     .then(r => r.json())
     .then(data => {
         if (data.error) {
-            alert('执行失败: ' + data.error);
+            alert(t('js.execute_failed', {error: data.error}));
         } else {
             location.href = '/logs/' + data.task_id;
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
     });
 }
 
 function deleteConfig() {
-    if (!confirm('确定要删除此配置文件吗？')) return;
+    if (!confirm(t('js.confirm_delete_this_file'))) return;
     
     fetch(`/api/config/${filename}`, {method: 'DELETE'})
     .then(r => r.json())
@@ -90,11 +90,11 @@ function deleteConfig() {
         if (data.success) {
             location.href = '/config';
         } else {
-            alert('删除失败: ' + data.error);
+            alert(t('js.delete_failed', {error: data.error}));
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
     });
 }
 </script>

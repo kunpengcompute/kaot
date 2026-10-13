@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 
-{% block title %}配置文件管理{% endblock %}
+{% block title %}{{ _('common.config_files') }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
-    <h1>配置文件管理</h1>
-    <p class="subtitle">查看和管理生成的调优配置文件</p>
+    <h1>{{ _('common.config_files') }}</h1>
+    <p class="subtitle">{{ _('config.subtitle') }}</p>
 </div>
 
 <div class="config-actions">
     <button class="btn-action" onclick="generateBaseline()">
-        <span class="icon">&#128190;</span> 生成基线配置
+        <span class="icon">&#128190;</span> {{ _('common.generate_baseline') }}
     </button>
 </div>
 
@@ -19,10 +19,10 @@
     <table class="table">
         <thead>
             <tr>
-                <th>文件名</th>
-                <th>大小</th>
-                <th>修改时间</th>
-                <th>操作</th>
+                <th>{{ _('config.col_name') }}</th>
+                <th>{{ _('config.col_size') }}</th>
+                <th>{{ _('config.col_modified') }}</th>
+                <th>{{ _('common.actions') }}</th>
             </tr>
         </thead>
         <tbody>
@@ -37,13 +37,13 @@
                 <td>{{ file.modified | datetime }}</td>
                 <td>
                     <a href="{{ url_for('config_detail_page', filename=file.name) }}" class="btn-small">
-                        查看
+                        {{ _('config.view') }}
                     </a>
                     <button class="btn-small btn-primary" onclick="executeConfig('{{ file.name }}')">
-                        执行
+                        {{ _('config.execute') }}
                     </button>
                     <button class="btn-small btn-danger" onclick="deleteConfig('{{ file.name }}')">
-                        删除
+                        {{ _('config.delete') }}
                     </button>
                 </td>
             </tr>
@@ -54,8 +54,8 @@
 {% else %}
 <div class="empty-state">
     <span class="icon">&#128196;</span>
-    <p>暂无配置文件</p>
-    <a href="{{ url_for('index') }}" class="btn-primary">生成配置文件</a>
+    <p>{{ _('config.empty') }}</p>
+    <a href="{{ url_for('index') }}" class="btn-primary">{{ _('common.generate_config') }}</a>
 </div>
 {% endif %}
 {% endblock %}
@@ -65,7 +65,7 @@
 function generateBaseline() {
     const btn = event.target;
     btn.disabled = true;
-    btn.textContent = '生成中...';
+    btn.textContent = t('js.generating');
     
     fetch('/api/basecfg', {
         method: 'POST',
@@ -75,18 +75,18 @@ function generateBaseline() {
     .then(r => r.json())
     .then(data => {
         if (data.error) {
-            alert('生成失败: ' + data.error);
+            alert(t('js.generate_failed', {error: data.error}));
             btn.disabled = false;
-            btn.innerHTML = '<span class="icon">&#128190;</span> 生成基线配置';
+            btn.innerHTML = '<span class="icon">&#128190;</span> ' + escapeHtml(t('js.generate_baseline'));
         } else {
-            alert('基线配置生成任务已启动');
+            alert(t('js.baseline_started'));
             location.href = '/logs/' + data.task_id;
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
         btn.disabled = false;
-        btn.innerHTML = '<span class="icon">&#128190;</span> 生成基线配置';
+        btn.innerHTML = '<span class="icon">&#128190;</span> ' + escapeHtml(t('js.generate_baseline'));
     });
 }
 
@@ -101,32 +101,32 @@ function executeConfig(filename) {
     .then(r => r.json())
     .then(data => {
         if (data.error) {
-            alert('执行失败: ' + data.error);
+            alert(t('js.execute_failed', {error: data.error}));
         } else {
-            alert('执行任务已启动');
+            alert(t('js.execute_started'));
             location.href = '/logs/' + data.task_id;
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
     });
 }
 
 function deleteConfig(filename) {
-    if (!confirm('确定要删除配置文件 ' + filename + ' 吗？')) return;
+    if (!confirm(t('js.confirm_delete_file', {filename: filename}))) return;
     
     fetch(`/api/config/${filename}`, {method: 'DELETE'})
     .then(r => r.json())
     .then(data => {
         if (data.success) {
-            alert('文件已删除');
+            alert(t('js.file_deleted'));
             location.reload();
         } else {
-            alert('删除失败: ' + data.error);
+            alert(t('js.delete_failed', {error: data.error}));
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
     });
 }
 </script>
