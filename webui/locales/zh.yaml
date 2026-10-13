@@ -141,6 +141,40 @@ logs:
   status_text: "状态: {status}"
   refresh: "刷新"
 
+library:
+  title: "加速库管理"
+  subtitle: "安装和管理鲲鹏BoostKit加速库"
+  manual_download: "需手动下载"
+  manage: "安装管理"
+  empty: "暂无可用加速库"
+
+library_detail:
+  page_title: "安装管理"
+  back: "返回加速库列表"
+  manual_notice: "此加速库需要手动下载安装包"
+  download_url: "下载地址:"
+  manual_hint: "下载后将安装包放置到指定目录，然后填写目录路径进行安装"
+  install_title: "安装加速库"
+  install: "安装"
+  uninstall_title: "卸载加速库"
+  uninstall_hint: "如需卸载已安装的加速库，点击下方按钮"
+  uninstall_button: "卸载 {name}"
+  info_title: "加速库信息"
+  download_mode: "下载方式"
+  manual: "手动下载"
+  guide_title: "安装说明"
+  guide_step1: "下载安装包"
+  guide_step2: "填写安装包目录路径"
+  guide_step3: "点击「安装」按钮"
+  guide_step4: "查看执行日志"
+  download_link: "下载链接"
+  download_package: "下载安装包"
+
+error:
+  title: "错误"
+  heading: "出错了"
+  back: "返回上一页"
+
 js:
   field_required: "{field} 是必填项"
   log_fetch_failed: "日志获取失败:"
@@ -196,3 +230,8 @@ js:
   confirm_retry: "确定要重试此任务吗？"
   retrying: "重试中..."
   retry_button: "↺ 重试"
+  installing: "安装中..."
+  install_failed: "安装失败: {error}"
+  install: "安装"
+  confirm_uninstall: "确定要卸载 {name} 吗？"
+  uninstall_failed: "卸载失败: {error}"

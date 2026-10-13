@@ -139,6 +139,40 @@ logs:
   status_text: "Status: {status}"
   refresh: "Refresh"
 
+library:
+  title: "Acceleration Libraries"
+  subtitle: "Install and manage Kunpeng BoostKit acceleration libraries"
+  manual_download: "Manual download"
+  manage: "Manage"
+  empty: "No libraries available"
+
+library_detail:
+  page_title: "Install & Manage"
+  back: "Back to Libraries"
+  manual_notice: "The installation package for this library must be downloaded manually"
+  download_url: "Download URL:"
+  manual_hint: "After downloading, put the package in a directory and enter that directory path to install"
+  install_title: "Install Library"
+  install: "Install"
+  uninstall_title: "Uninstall Library"
+  uninstall_hint: "To remove an installed library, click the button below"
+  uninstall_button: "Uninstall {name}"
+  info_title: "Library Details"
+  download_mode: "Download"
+  manual: "Manual"
+  guide_title: "Installation Steps"
+  guide_step1: "Download the installation package"
+  guide_step2: "Enter the package directory path"
+  guide_step3: "Click “Install”"
+  guide_step4: "Check the execution log"
+  download_link: "Download Link"
+  download_package: "Download Package"
+
+error:
+  title: "Error"
+  heading: "Something went wrong"
+  back: "Go Back"
+
 js:
   field_required: "{field} is required"
   log_fetch_failed: "Failed to fetch logs:"
@@ -194,3 +228,8 @@ js:
   confirm_retry: "Retry this task?"
   retrying: "Retrying..."
   retry_button: "↺ Retry"
+  installing: "Installing..."
+  install_failed: "Installation failed: {error}"
+  install: "Install"
+  confirm_uninstall: "Uninstall {name}?"
+  uninstall_failed: "Uninstall failed: {error}"
