@@ -15,10 +15,12 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 base_dir = os.path.dirname(script_dir)
 sys.path.insert(0, script_dir)
 
+import i18n
 from runner import KAOTRunner
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = 'kaot-webui-secret'
+i18n.init_app(app)
 
 
 @app.template_filter('datetime')
@@ -110,6 +112,16 @@ def config_detail_page(filename):
     if content is None:
         return render_template('error.html', message='配置文件不存在')
     return render_template('config_detail.html', filename=filename, content=content)
+
+
+@app.route('/lang/<locale>')
+def switch_language(locale):
+    target = i18n.safe_redirect_target(request.args.get('next')) or url_for('index')
+    response = redirect(target)
+    if locale in i18n.LANGUAGES:
+        response.set_cookie(i18n.LANG_COOKIE, locale, max_age=i18n.LANG_COOKIE_MAX_AGE,
+                            samesite='Lax', httponly=True)
+    return response
 
 
 @app.route('/error')

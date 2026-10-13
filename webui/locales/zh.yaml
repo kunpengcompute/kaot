@@ -1,0 +1,19 @@
+# KAOT WebUI 中文语言包（默认语言）
+# 词条以 "分组.键名" 的形式引用，如模板中的 {{ _('nav.scenarios') }}
+# js 分组下的词条会下发给浏览器，供 JS 中的 t('js.xxx') 使用
+# 文案中的 {name} 为占位符，翻译时需保留
+
+nav:
+  scenarios: "场景"
+  config: "配置"
+  library: "加速库"
+  tasks: "任务"
+  switch_language: "切换语言"
+
+js:
+  field_required: "{field} 是必填项"
+  log_fetch_failed: "日志获取失败:"
+  status_success: "执行成功"
+  status_failed: "执行失败"
+  task_succeeded: "任务执行成功"
+  task_failed: "任务执行失败"

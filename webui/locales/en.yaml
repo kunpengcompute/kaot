@@ -1,0 +1,17 @@
+# KAOT WebUI English language pack
+# Keys must mirror zh.yaml; {name} placeholders must be kept as-is
+
+nav:
+  scenarios: "Scenarios"
+  config: "Configs"
+  library: "Libraries"
+  tasks: "Tasks"
+  switch_language: "Switch language"
+
+js:
+  field_required: "{field} is required"
+  log_fetch_failed: "Failed to fetch logs:"
+  status_success: "Succeeded"
+  status_failed: "Failed"
+  task_succeeded: "Task succeeded"
+  task_failed: "Task failed"

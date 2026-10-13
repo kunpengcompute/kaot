@@ -1,5 +1,21 @@
 // KAOT WebUI - 前端交互
 
+// 语言包由 base.html 注入到 window.KAOT_I18N: {lang, messages}
+function i18nData() {
+    return (typeof window !== 'undefined' && window.KAOT_I18N) || {};
+}
+
+// 翻译文案，支持 {name} 形式的占位符；词条不存在时返回key本身
+function t(key, params) {
+    const messages = i18nData().messages || {};
+    let text = Object.prototype.hasOwnProperty.call(messages, key) ? messages[key] : key;
+    if (params) {
+        text = text.replace(/\{(\w+)\}/g, (match, name) =>
+            Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match);
+    }
+    return text;
+}
+
 function formatDuration(seconds) {
     if (!seconds || seconds < 0) return '-';
     if (seconds < 60) return seconds.toFixed(1) + 's';
@@ -11,7 +27,7 @@ function formatDuration(seconds) {
 function formatTimestamp(timestamp) {
     if (!timestamp) return '-';
     const date = new Date(timestamp * 1000);
-    return date.toLocaleString('zh-CN');
+    return date.toLocaleString(i18nData().lang || 'zh-CN');
 }
 
 function escapeHtml(text) {
@@ -150,17 +166,19 @@ class LogPoller {
                 this.onComplete(data.status);
             }
         } catch (error) {
-            console.error('日志获取失败:', error);
+            console.error(t('js.log_fetch_failed'), error);
             this.timer = setTimeout(() => this.poll(), 1000);
         }
     }
     
     onComplete(status) {
         if (this.statusElement) {
-            this.statusElement.textContent = status === 'success' ? '执行成功 ✓' : '执行失败 ✗';
+            this.statusElement.textContent = status === 'success'
+                ? t('js.status_success') + ' ✓'
+                : t('js.status_failed') + ' ✗';
             this.statusElement.className = `status-${status}`;
         }
-        showToast(`任务执行${status === 'success' ? '成功' : '失败'}`, status);
+        showToast(t(status === 'success' ? 'js.task_succeeded' : 'js.task_failed'), status);
     }
 }
 
@@ -195,7 +213,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (!input.value.trim()) {
                     valid = false;
                     input.style.borderColor = '#dc3545';
-                    showToast(`${input.previousElementSibling?.textContent || input.name} 是必填项`, 'error');
+                    showToast(t('js.field_required', {field: input.previousElementSibling?.textContent || input.name}), 'error');
                 } else {
                     input.style.borderColor = '';
                 }
@@ -209,5 +227,5 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { formatDuration, formatTimestamp, escapeHtml, parseLogColors, showToast, LogPoller };
+    module.exports = { t, formatDuration, formatTimestamp, escapeHtml, parseLogColors, showToast, LogPoller };
 }

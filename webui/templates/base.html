@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="{{ html_lang }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -17,17 +17,25 @@
         </div>
         <div class="nav-links">
             <a href="{{ url_for('index') }}" class="nav-link {% if request.endpoint == 'index' %}active{% endif %}">
-                <span class="icon">&#128187;</span> 场景
+                <span class="icon">&#128187;</span> {{ _('nav.scenarios') }}
             </a>
             <a href="{{ url_for('config_page') }}" class="nav-link {% if request.endpoint == 'config_page' %}active{% endif %}">
-                <span class="icon">&#128196;</span> 配置
+                <span class="icon">&#128196;</span> {{ _('nav.config') }}
             </a>
             <a href="{{ url_for('library_page') }}" class="nav-link {% if request.endpoint == 'library_page' %}active{% endif %}">
-                <span class="icon">&#128230;</span> 加速库
+                <span class="icon">&#128230;</span> {{ _('nav.library') }}
             </a>
             <a href="{{ url_for('tasks_page') }}" class="nav-link {% if request.endpoint == 'tasks_page' %}active{% endif %}">
-                <span class="icon">&#128203;</span> 任务
+                <span class="icon">&#128203;</span> {{ _('nav.tasks') }}
             </a>
+            <div class="lang-switch" role="group" aria-label="{{ _('nav.switch_language') }}">
+                {% for code, language in languages.items() %}
+                <a href="{{ url_for('switch_language', locale=code, next=request.full_path.rstrip('?')) }}"
+                   class="lang-option {% if code == current_locale %}active{% endif %}"
+                   lang="{{ language.html_lang }}" hreflang="{{ language.html_lang }}"
+                   {% if code == current_locale %}aria-current="true"{% endif %}>{{ language.label }}</a>
+                {% endfor %}
+            </div>
         </div>
     </nav>
     
@@ -40,6 +48,7 @@
         <p class="footer-version">Version 1.0 | Powered by Flask</p>
     </footer>
     
+    <script>window.KAOT_I18N = {{ js_i18n | tojson }};</script>
     <script src="{{ url_for('static', filename='app.js') }}"></script>
     {% block scripts %}{% endblock %}
 </body>
