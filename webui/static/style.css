@@ -710,6 +710,7 @@ a:hover {
 .info-item {
     display: flex;
     justify-content: space-between;
+    gap: 1rem;
     padding: 0.5rem 0;
     border-bottom: 1px solid var(--border-color);
 }
@@ -720,10 +721,12 @@ a:hover {
 
 .info-item label {
     color: var(--text-muted);
+    flex-shrink: 0;
 }
 
 .info-item span {
     color: var(--text-primary);
+    text-align: right;
 }
 
 .tasks-table, .config-table {
