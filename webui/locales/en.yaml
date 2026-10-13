@@ -173,6 +173,32 @@ error:
   heading: "Something went wrong"
   back: "Go Back"
 
+# Messages returned by the backend API
+errors:
+  unknown: "Unknown error"
+  scenario_not_found: "Scenario not found"
+  feature_not_found: "Tuning item not found"
+  library_not_found: "Library not found"
+  task_not_found: "Task not found"
+  config_not_found: "Config file not found"
+  file_not_found: "File not found"
+  missing_scenario_or_features: "Missing scenario or features parameter"
+  missing_param: "Missing {param} parameter"
+  task_no_config: "This task has no config file"
+  task_no_dbconfig: "This task has no database config file"
+  dbconfig_unreadable: "Database config file does not exist or cannot be read"
+  task_cannot_kill: "Task status is {status}, so it cannot be aborted"
+  task_cannot_retry: "Task status is {status}, so it cannot be retried"
+  no_pid: "Unable to get the process PID"
+  unknown_task_type: "Unknown task type: {type}"
+
+messages:
+  task_started: "Task {task_id} started"
+  task_killed: "Task aborted"
+  process_gone: "Process no longer exists"
+  config_saved: "Config file {filename} saved"
+  config_deleted: "Config file {filename} deleted"
+
 js:
   field_required: "{field} is required"
   log_fetch_failed: "Failed to fetch logs:"

@@ -56,7 +56,7 @@ def index():
 def scenario_page(name):
     scenario_info = runner.get_scenario_info(name)
     if not scenario_info:
-        return render_template('error.html', message='场景不存在')
+        return render_template('error.html', message=i18n.gettext('errors.scenario_not_found'))
     
     features = runner.get_features(name)
     return render_template('scenario.html', scenario=scenario_info, features=features)
@@ -66,7 +66,7 @@ def scenario_page(name):
 def feature_page(scenario, feature_name):
     feature_info = runner.get_feature_info(scenario, feature_name)
     if not feature_info:
-        return render_template('error.html', message='调优项不存在')
+        return render_template('error.html', message=i18n.gettext('errors.feature_not_found'))
     
     scenario_info = runner.get_scenario_info(scenario)
     return render_template('feature.html', feature=feature_info, scenario=scenario_info)
@@ -82,7 +82,7 @@ def library_page():
 def library_detail_page(name):
     library_info = runner.get_library_info(name)
     if not library_info:
-        return render_template('error.html', message='加速库不存在')
+        return render_template('error.html', message=i18n.gettext('errors.library_not_found'))
     return render_template('library_detail.html', library=library_info)
 
 
@@ -96,7 +96,7 @@ def tasks_page():
 def logs_page(task_id):
     task = runner.get_task_info(task_id)
     if not task:
-        return render_template('error.html', message='任务不存在')
+        return render_template('error.html', message=i18n.gettext('errors.task_not_found'))
     return render_template('logs.html', task=task)
 
 
@@ -110,7 +110,7 @@ def config_page():
 def config_detail_page(filename):
     content = runner.get_config_content(filename)
     if content is None:
-        return render_template('error.html', message='配置文件不存在')
+        return render_template('error.html', message=i18n.gettext('errors.config_not_found'))
     return render_template('config_detail.html', filename=filename, content=content)
 
 
@@ -126,7 +126,7 @@ def switch_language(locale):
 
 @app.route('/error')
 def error_page():
-    message = request.args.get('message', '未知错误')
+    message = request.args.get('message', i18n.gettext('errors.unknown'))
     return render_template('error.html', message=message)
 
 
@@ -139,7 +139,7 @@ def api_scenarios():
 def api_scenario(name):
     info = runner.get_scenario_info(name)
     if not info:
-        return jsonify({'error': '场景不存在'}), 404
+        return jsonify({'error': i18n.gettext('errors.scenario_not_found')}), 404
     return jsonify(info)
 
 
@@ -152,7 +152,7 @@ def api_features(scenario):
 def api_feature(scenario, feature_name):
     info = runner.get_feature_info(scenario, feature_name)
     if not info:
-        return jsonify({'error': '调优项不存在'}), 404
+        return jsonify({'error': i18n.gettext('errors.feature_not_found')}), 404
     return jsonify(info)
 
 
@@ -165,7 +165,7 @@ def api_generate():
     configfile = data.get('configfile')
     
     if not scenario and not features:
-        return jsonify({'error': '缺少scenario或features参数'}), 400
+        return jsonify({'error': i18n.gettext('errors.missing_scenario_or_features')}), 400
     
     try:
         result = runner.generate_config_async(scenario, features, output_file, configfile)
@@ -182,7 +182,7 @@ def api_execute():
     configfile = data.get('configfile')
     
     if not target_file:
-        return jsonify({'error': '缺少target_file参数'}), 400
+        return jsonify({'error': i18n.gettext('errors.missing_param', param='target_file')}), 400
     
     try:
         result = runner.execute_config_async(target_file, features, configfile)
@@ -210,7 +210,7 @@ def api_install():
     install_dir = data.get('install_dir')
     
     if not library:
-        return jsonify({'error': '缺少library参数'}), 400
+        return jsonify({'error': i18n.gettext('errors.missing_param', param='library')}), 400
     
     try:
         result = runner.install_library_async(library, install_dir)
@@ -225,7 +225,7 @@ def api_uninstall():
     library = data.get('library')
     
     if not library:
-        return jsonify({'error': '缺少library参数'}), 400
+        return jsonify({'error': i18n.gettext('errors.missing_param', param='library')}), 400
     
     try:
         result = runner.uninstall_library_async(library)
@@ -245,7 +245,7 @@ def api_logs(task_id):
 def api_task(task_id):
     task = runner.get_task_info(task_id)
     if not task:
-        return jsonify({'error': '任务不存在'}), 404
+        return jsonify({'error': i18n.gettext('errors.task_not_found')}), 404
     return jsonify(task)
 
 
@@ -276,17 +276,17 @@ def api_retry(task_id):
 def api_task_config(task_id):
     task = runner.get_task_info(task_id)
     if not task:
-        return jsonify({'error': '任务不存在'}), 404
+        return jsonify({'error': i18n.gettext('errors.task_not_found')}), 404
     
     params = task.get('params', {})
     output_file = params.get('output_file') or params.get('target_file')
     
     if not output_file:
-        return jsonify({'error': '此任务无配置文件'}), 404
+        return jsonify({'error': i18n.gettext('errors.task_no_config')}), 404
     
     content = runner.get_config_content(output_file)
     if content is None:
-        return jsonify({'error': '配置文件不存在'}), 404
+        return jsonify({'error': i18n.gettext('errors.config_not_found')}), 404
     
     return jsonify({'filename': output_file, 'content': content})
 
@@ -295,7 +295,7 @@ def api_task_config(task_id):
 def api_task_dbconfig(task_id):
     task = runner.get_task_info(task_id)
     if not task:
-        return jsonify({'error': '任务不存在'}), 404
+        return jsonify({'error': i18n.gettext('errors.task_not_found')}), 404
     
     params = task.get('params', {})
     configfile = params.get('configfile')
@@ -307,11 +307,11 @@ def api_task_dbconfig(task_id):
                 configfile = runner.get_configfile_from_yaml(yaml_file)
         
         if not configfile:
-            return jsonify({'error': '此任务无数据库配置文件'}), 404
+            return jsonify({'error': i18n.gettext('errors.task_no_dbconfig')}), 404
     
     content = runner.get_database_config_content(configfile)
     if content is None:
-        return jsonify({'error': '数据库配置文件不存在或无法读取'}), 404
+        return jsonify({'error': i18n.gettext('errors.dbconfig_unreadable')}), 404
     
     if ':' in configfile:
         _, file_path = configfile.split(':', 1)
@@ -330,7 +330,7 @@ def api_config_files():
 def api_config_content(filename):
     content = runner.get_config_content(filename)
     if content is None:
-        return jsonify({'error': '文件不存在'}), 404
+        return jsonify({'error': i18n.gettext('errors.file_not_found')}), 404
     return jsonify({'filename': filename, 'content': content})
 
 
@@ -363,7 +363,7 @@ def api_libraries():
 def api_library(name):
     info = runner.get_library_info(name)
     if not info:
-        return jsonify({'error': '加速库不存在'}), 404
+        return jsonify({'error': i18n.gettext('errors.library_not_found')}), 404
     return jsonify(info)
 
 

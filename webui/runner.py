@@ -22,7 +22,7 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 project_root = os.path.dirname(script_dir)
 sys.path.insert(0, project_root)
 
-from i18n import localize
+from i18n import gettext, localize
 
 
 class KAOTRunner:
@@ -357,7 +357,7 @@ class KAOTRunner:
         return {
             'task_id': task_id,
             'status': 'started',
-            'message': f'任务 {task_id} 已启动'
+            'message': gettext('messages.task_started', task_id=task_id)
         }
     
     def generate_config_async(self, scenario: str, features: List[str], 
@@ -432,14 +432,14 @@ class KAOTRunner:
     def kill_task(self, task_id: str) -> Dict:
         task = self.get_task_info(task_id)
         if not task:
-            return {'success': False, 'error': '任务不存在'}
+            return {'success': False, 'error': gettext('errors.task_not_found')}
         
         if task.get('status') != 'running':
-            return {'success': False, 'error': f'任务状态为 {task.get("status")}，无法中止'}
+            return {'success': False, 'error': gettext('errors.task_cannot_kill', status=task.get('status'))}
         
         pid = task.get('pid')
         if not pid:
-            return {'success': False, 'error': '无法获取进程PID'}
+            return {'success': False, 'error': gettext('errors.no_pid')}
         
         try:
             os.kill(pid, signal.SIGTERM)
@@ -464,14 +464,14 @@ class KAOTRunner:
                     f.write(f"=== 任务被中止: {task_id} ===\n")
                     f.write(f"中止时间: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
             
-            return {'success': True, 'message': '任务已中止'}
+            return {'success': True, 'message': gettext('messages.task_killed')}
         
         except ProcessLookupError:
             with self._lock:
                 task['status'] = 'killed'
                 task['end_time'] = time.time()
             self._save_task_status(task_id, task)
-            return {'success': True, 'message': '进程已不存在'}
+            return {'success': True, 'message': gettext('messages.process_gone')}
         
         except Exception as e:
             return {'success': False, 'error': str(e)}
@@ -479,10 +479,10 @@ class KAOTRunner:
     def retry_task(self, task_id: str) -> Dict:
         task = self.get_task_info(task_id)
         if not task:
-            return {'success': False, 'error': '任务不存在'}
+            return {'success': False, 'error': gettext('errors.task_not_found')}
         
         if task.get('status') not in ['failed', 'error', 'killed']:
-            return {'success': False, 'error': f'任务状态为 {task.get("status")}，无法重试'}
+            return {'success': False, 'error': gettext('errors.task_cannot_retry', status=task.get('status'))}
         
         task_type = task.get('type')
         params = task.get('params', {})
@@ -514,7 +514,7 @@ class KAOTRunner:
                 params.get('configfile')
             )
         else:
-            return {'success': False, 'error': f'未知任务类型: {task_type}'}
+            return {'success': False, 'error': gettext('errors.unknown_task_type', type=task_type)}
     
     def get_config_files(self) -> List[Dict]:
         files = []
@@ -548,7 +548,7 @@ class KAOTRunner:
         try:
             with open(full_path, 'w', encoding='utf-8') as f:
                 f.write(content)
-            return {'success': True, 'message': f'配置文件 {filename} 已保存'}
+            return {'success': True, 'message': gettext('messages.config_saved', filename=filename)}
         except Exception as e:
             return {'success': False, 'error': str(e)}
     
@@ -557,8 +557,8 @@ class KAOTRunner:
         try:
             if os.path.exists(full_path):
                 os.remove(full_path)
-                return {'success': True, 'message': f'配置文件 {filename} 已删除'}
-            return {'success': False, 'error': '文件不存在'}
+                return {'success': True, 'message': gettext('messages.config_deleted', filename=filename)}
+            return {'success': False, 'error': gettext('errors.file_not_found')}
         except Exception as e:
             return {'success': False, 'error': str(e)}
     
