@@ -60,7 +60,7 @@
                     {% if task.end_time %}
                     {{ (task.end_time - task.start_time) | duration }}
                     {% else %}
-                    {{ (time.time() - task.start_time) | duration }}
+                    {{ (now - task.start_time) | duration }}
                     {% endif %}
                 </td>
                 <td>
@@ -196,7 +196,5 @@ function showModal(title, content) {
 function closeModal() {
     document.getElementById('config-modal').style.display = 'none';
 }
-
-const time = {time: function() { return Date.now() / 1000; }};
 </script>
 {% endblock %}

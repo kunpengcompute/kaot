@@ -9,6 +9,7 @@ import sys
 import json
 import argparse
 import datetime
+import time
 from flask import Flask, render_template, request, jsonify, redirect, url_for
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -89,7 +90,7 @@ def library_detail_page(name):
 @app.route('/tasks')
 def tasks_page():
     tasks = runner.get_all_tasks()
-    return render_template('tasks.html', tasks=tasks)
+    return render_template('tasks.html', tasks=tasks, now=time.time())
 
 
 @app.route('/logs/<task_id>')
