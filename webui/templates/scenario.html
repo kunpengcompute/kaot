@@ -58,8 +58,9 @@
                     <label>{{ _('scenario.output_file') }}</label>
                     <input type="text" id="batch-output" class="text-input" value="feature_config.yaml">
                 </div>
+                <p class="selection-hint" id="selection-hint" aria-live="polite">{{ _('js.selected_count', count=features | length, total=features | length) }}</p>
                 <div class="form-actions">
-                    <button class="btn-primary" onclick="generateSelected()">
+                    <button class="btn-primary" id="generate-btn" onclick="generateSelected()">
                         {{ _('common.generate_config') }}
                     </button>
                     <button class="btn-secondary" onclick="executeSelected()">
@@ -100,16 +101,34 @@
 {% block scripts %}
 <script>
 const scenarioName = "{{ scenario.name }}";
-const features = {{ features | tojson }};
 const requiresConfigfile = {{ scenario.requires_configfile | default(false) | lower }};
 
 function getSelectedFeatures() {
     const checkboxes = document.querySelectorAll('.feature-select:checked');
-    if (checkboxes.length === 0) {
-        return features.map(f => f.name);
-    }
     return Array.from(checkboxes).map(cb => cb.value);
 }
+
+// Show how many items are selected; disable "generate" when none is selected
+function updateSelectionState() {
+    const total = document.querySelectorAll('.feature-select').length;
+    const count = getSelectedFeatures().length;
+    const hint = document.getElementById('selection-hint');
+    if (count === 0) {
+        hint.textContent = t('js.select_at_least_one');
+        hint.classList.add('warning');
+    } else {
+        hint.textContent = t('js.selected_count', {count: count, total: total});
+        hint.classList.remove('warning');
+    }
+    document.getElementById('generate-btn').disabled = count === 0;
+}
+
+document.querySelectorAll('.feature-select').forEach(cb => {
+    cb.addEventListener('change', updateSelectionState);
+});
+// Browsers restore checkbox states on back navigation; resync the hint and button
+window.addEventListener('pageshow', updateSelectionState);
+updateSelectionState();
 
 function generateSelected() {
     const featureNames = getSelectedFeatures();
@@ -144,8 +163,8 @@ function generateSelected() {
     .then(data => {
         if (data.error) {
             alert(t('js.generate_failed', {error: data.error}));
-            btn.disabled = false;
             btn.textContent = t('js.generate_config');
+            updateSelectionState();
         } else {
             alert(t('js.generate_started'));
             location.href = '/logs/' + data.task_id;
@@ -153,8 +172,8 @@ function generateSelected() {
     })
     .catch(e => {
         alert(t('js.request_failed', {error: e}));
-        btn.disabled = false;
         btn.textContent = t('js.generate_config');
+        updateSelectionState();
     });
 }
 

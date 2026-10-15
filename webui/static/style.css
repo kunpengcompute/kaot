@@ -232,6 +232,11 @@ a:hover {
     cursor: not-allowed;
 }
 
+.btn-primary:disabled:hover {
+    background: var(--accent-success);
+    color: var(--bg-primary);
+}
+
 .btn-secondary {
     display: inline-block;
     padding: 0.75rem 1.5rem;
@@ -490,6 +495,15 @@ a:hover {
 .form-actions {
     display: flex;
     gap: 0.5rem;
+}
+
+.selection-hint {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.selection-hint.warning {
+    color: var(--accent-warning);
 }
 
 .scenario-sidebar, .feature-sidebar, .library-sidebar {
