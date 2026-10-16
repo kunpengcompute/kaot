@@ -175,7 +175,7 @@ error:
 
 # Messages returned by the backend API
 errors:
-  unknown: "Unknown error"
+  page_not_found: "The requested address does not exist"
   scenario_not_found: "Scenario not found"
   feature_not_found: "Tuning item not found"
   library_not_found: "Library not found"

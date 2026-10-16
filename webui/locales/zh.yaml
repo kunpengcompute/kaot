@@ -177,7 +177,7 @@ error:
 
 # 后端接口返回的提示信息
 errors:
-  unknown: "未知错误"
+  page_not_found: "请求的地址不存在"
   scenario_not_found: "场景不存在"
   feature_not_found: "调优项不存在"
   library_not_found: "加速库不存在"

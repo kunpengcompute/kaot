@@ -43,7 +43,7 @@ def load_config() -> Dict:
 def all_page_urls() -> List[str]:
     """遍历配置文件生成所有页面URL（场景、每个调优项、每个加速库）"""
     config = load_config()
-    urls = ["/", "/config", "/library", "/tasks", "/error"]
+    urls = ["/", "/config", "/library", "/tasks"]
     for scenario_name, scenario in config["scenarios"].items():
         urls.append(f"/scenario/{scenario_name}")
         urls.extend(f"/feature/{scenario_name}/{feat['name']}" for feat in scenario["features"])
@@ -499,6 +499,7 @@ class TestBackendMessages:
         ("post", "/api/execute", {}, "缺少target_file参数", "Missing target_file parameter"),
         ("post", "/api/install", {}, "缺少library参数", "Missing library parameter"),
         ("get", "/api/config/missing_i18n.yaml", None, "文件不存在", "File not found"),
+        ("get", "/api/not_exist", None, "请求的地址不存在", "The requested address does not exist"),
     ])
     def test_api_error_messages(self, flask_app, method, url, body, zh, en) -> None:
         """测试API错误信息按语言返回，中文与原有文案一致"""
@@ -515,6 +516,15 @@ class TestBackendMessages:
         html = en_client.get("/scenario/missing").get_data(as_text=True)
         assert "Scenario not found" in html
         assert "Something went wrong" in html
+
+    def test_unknown_page_message(self, client, en_client) -> None:
+        """测试访问不存在的页面地址时，错误页提示信息随语言变化"""
+        response = client.get("/not_exist")
+        assert response.status_code == 404
+        assert "请求的地址不存在" in response.get_data(as_text=True)
+        response = en_client.get("/not_exist")
+        assert response.status_code == 404
+        assert "The requested address does not exist" in response.get_data(as_text=True)
 
     def test_api_data_follows_language(self, en_client) -> None:
         """测试API返回的配置数据随语言变化"""

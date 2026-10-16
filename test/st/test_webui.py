@@ -635,5 +635,63 @@ class TestLogColorFunction:
         assert "pre" in content, "缺少pre标签样式"
 
 
+class TestErrorHandling:
+    """错误处理测试：资源不存在返回404，未知地址使用站点错误页或JSON，/error路由已移除"""
+
+    @pytest.fixture
+    def client(self) -> None:
+        """获取Flask测试客户端"""
+        sys.path.insert(0, str(WEBUI_DIR))
+
+        try:
+            from app import app as flask_app
+            flask_app.testing = True
+            client = flask_app.test_client()
+            yield client
+        except Exception as e:
+            pytest.skip(f"无法加载Flask应用: {e}")
+        finally:
+            sys.path.pop(0)
+
+    @pytest.mark.parametrize("url", [
+        "/scenario/not_exist",
+        "/feature/common/not_exist",
+        "/feature/not_exist/disable_swap",
+        "/library/not_exist",
+        "/logs/not_exist",
+        "/config/not_exist.yaml",
+    ])
+    def test_missing_resource_page_returns_404(self, client, url) -> None:
+        """测试场景、调优项、加速库、任务、配置文件不存在时返回404和站点错误页"""
+        response = client.get(url)
+        assert response.status_code == 404, f"{url}返回{response.status_code}"
+        assert 'class="error-page"' in response.get_data(as_text=True)
+
+    def test_unknown_page_uses_site_error_page(self, client) -> None:
+        """测试访问不存在的页面地址时返回404和站点错误页，而不是Flask默认页面"""
+        response = client.get("/not_exist")
+        html = response.get_data(as_text=True)
+        assert response.status_code == 404
+        assert 'class="error-page"' in html
+        assert "The requested URL was not found on the server" not in html
+
+    def test_unknown_api_returns_json(self, client) -> None:
+        """测试访问不存在的接口地址时返回404和JSON错误信息，与其他接口保持一致"""
+        response = client.get("/api/not_exist")
+        assert response.status_code == 404
+        assert response.is_json
+        assert response.get_json().get("error")
+
+    def test_error_route_removed(self, client) -> None:
+        """测试/error路由已移除，地址参数中的文字不会作为提示信息显示"""
+        import re
+
+        response = client.get("/error", query_string={"message": "spoofed-message-123"})
+        assert response.status_code == 404
+        message = re.search(r'<p class="error-message">(.*?)</p>',
+                            response.get_data(as_text=True), re.S).group(1)
+        assert "spoofed-message-123" not in message
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
