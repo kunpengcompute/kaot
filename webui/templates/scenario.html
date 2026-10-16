@@ -1,24 +1,24 @@
 {% extends "base.html" %}
 
-{% block title %}{{ scenario.display_name }} - 调优项列表{% endblock %}
+{% block title %}{{ scenario.display_name }} - {{ _('scenario.feature_list') }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
     <h1>{{ scenario.display_name }}</h1>
     <p class="subtitle">{{ scenario.description }}</p>
-    <a href="{{ url_for('index') }}" class="btn-back">&#8592; 返回场景列表</a>
+    <a href="{{ url_for('index') }}" class="btn-back">&#8592; {{ _('scenario.back_to_list') }}</a>
 </div>
 
 {% if scenario.requires_configfile %}
 <div class="warning-box">
-    <strong>注意：</strong> 此场景需要提供配置文件路径
+    <strong>{{ _('common.notice') }}</strong> {{ _('scenario.requires_configfile') }}
     <p>{{ scenario.configfile_hint }}</p>
 </div>
 {% endif %}
 
 <div class="scenario-layout">
     <div class="features-list">
-        <h3>调优项列表</h3>
+        <h3>{{ _('scenario.feature_list') }}</h3>
         <div class="features-items">
             {% for feature in features %}
             <div class="feature-item" data-feature="{{ feature.name }}">
@@ -29,41 +29,41 @@
                     </label>
                     <span class="feature-title">{{ feature.title }}</span>
                     {% if feature.needs_reboot %}
-                    <span class="badge badge-warning">需重启</span>
+                    <span class="badge badge-warning">{{ _('common.needs_reboot') }}</span>
                     {% endif %}
                     {% if feature.has_params %}
-                    <span class="badge badge-info">有参数</span>
+                    <span class="badge badge-info">{{ _('scenario.has_params') }}</span>
                     {% endif %}
                 </div>
                 <div class="feature-desc">{{ feature.description }}</div>
                 <div class="feature-actions">
                     <a href="{{ url_for('feature_page', scenario=scenario.name, feature_name=feature.name) }}" 
-                       class="btn-execute">配置执行</a>
+                       class="btn-execute">{{ _('common.configure_run') }}</a>
                 </div>
             </div>
             {% endfor %}
         </div>
         
         <div class="batch-actions">
-            <h4>批量操作</h4>
+            <h4>{{ _('scenario.batch_title') }}</h4>
             <div class="batch-form">
                 {% if scenario.requires_configfile %}
                 <div class="form-group">
-                    <label>配置文件路径</label>
+                    <label>{{ _('scenario.configfile_path') }}</label>
                     <input type="text" id="batch-configfile" class="text-input" 
-                           placeholder="{{ scenario.configfile_hint | replace('请提供openGauss数据库配置文件路径，如: ', '') | replace('请提供金仓数据库配置文件路径，如: ', '') }}">
+                           placeholder="{{ scenario.configfile_example }}">
                 </div>
                 {% endif %}
                 <div class="form-group">
-                    <label>输出文件名</label>
+                    <label>{{ _('scenario.output_file') }}</label>
                     <input type="text" id="batch-output" class="text-input" value="feature_config.yaml">
                 </div>
                 <div class="form-actions">
                     <button class="btn-primary" onclick="generateSelected()">
-                        生成配置文件
+                        {{ _('common.generate_config') }}
                     </button>
                     <button class="btn-secondary" onclick="executeSelected()">
-                        执行已选择项
+                        {{ _('scenario.execute_selected') }}
                     </button>
                 </div>
             </div>
@@ -71,26 +71,26 @@
     </div>
     
     <div class="scenario-sidebar">
-        <h3>操作说明</h3>
+        <h3>{{ _('scenario.help_title') }}</h3>
         <div class="help-box">
-            <h4>配置执行模式</h4>
-            <p>点击「配置执行」进入调优项详情页，填写参数后执行。</p>
+            <h4>{{ _('scenario.help_configure_title') }}</h4>
+            <p>{{ _('scenario.help_configure_text') }}</p>
             
-            <h4>批量生成模式</h4>
-            <p>勾选多个调优项，点击「生成配置文件」生成YAML文件。</p>
-            <p><strong>如果不勾选则默认全选。</strong></p>
+            <h4>{{ _('scenario.help_batch_title') }}</h4>
+            <p>{{ _('scenario.help_batch_text') }}</p>
+            <p><strong>{{ _('scenario.help_batch_default') }}</strong></p>
             
-            <h4>配置文件执行</h4>
-            <p>生成配置文件后，前往「配置」页面选择文件执行。</p>
+            <h4>{{ _('scenario.help_execute_title') }}</h4>
+            <p>{{ _('scenario.help_execute_text') }}</p>
         </div>
         
         <div class="quick-links">
-            <h4>快捷链接</h4>
+            <h4>{{ _('scenario.quick_links') }}</h4>
             <a href="{{ url_for('config_page') }}" class="link-item">
-                <span class="icon">&#128196;</span> 配置文件管理
+                <span class="icon">&#128196;</span> {{ _('common.config_files') }}
             </a>
             <a href="{{ url_for('tasks_page') }}" class="link-item">
-                <span class="icon">&#128203;</span> 执行任务列表
+                <span class="icon">&#128203;</span> {{ _('common.task_list') }}
             </a>
         </div>
     </div>
@@ -117,18 +117,18 @@ function generateSelected() {
     const configfile = requiresConfigfile ? document.getElementById('batch-configfile').value : null;
     
     if (requiresConfigfile && !configfile) {
-        alert('此场景需要提供配置文件路径');
+        alert(t('js.configfile_required'));
         return;
     }
     
     if (featureNames.length === 0) {
-        alert('请至少选择一个调优项');
+        alert(t('js.select_at_least_one'));
         return;
     }
     
     const btn = event.target;
     btn.disabled = true;
-    btn.textContent = '生成中...';
+    btn.textContent = t('js.generating');
     
     fetch('/api/generate', {
         method: 'POST',
@@ -143,23 +143,23 @@ function generateSelected() {
     .then(r => r.json())
     .then(data => {
         if (data.error) {
-            alert('生成失败: ' + data.error);
+            alert(t('js.generate_failed', {error: data.error}));
             btn.disabled = false;
-            btn.textContent = '生成配置文件';
+            btn.textContent = t('js.generate_config');
         } else {
-            alert('配置文件生成任务已启动');
+            alert(t('js.generate_started'));
             location.href = '/logs/' + data.task_id;
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
         btn.disabled = false;
-        btn.textContent = '生成配置文件';
+        btn.textContent = t('js.generate_config');
     });
 }
 
 function executeSelected() {
-    alert('请先前往配置页面选择要执行的配置文件');
+    alert(t('js.go_to_config_page'));
     location.href = '/config';
 }
 </script>

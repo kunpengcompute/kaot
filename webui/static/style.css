@@ -87,6 +87,32 @@ a:hover {
     background: var(--bg-tertiary);
 }
 
+.lang-switch {
+    display: flex;
+    align-self: center;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.lang-option {
+    padding: 0.3rem 0.75rem;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    transition: all 0.2s;
+}
+
+.lang-option:hover {
+    color: var(--text-primary);
+    background: var(--bg-tertiary);
+}
+
+.lang-option.active {
+    color: var(--bg-primary);
+    background: var(--accent-success);
+    font-weight: bold;
+}
+
 .main-content {
     padding: 2rem;
     max-width: 1400px;
@@ -684,6 +710,7 @@ a:hover {
 .info-item {
     display: flex;
     justify-content: space-between;
+    gap: 1rem;
     padding: 0.5rem 0;
     border-bottom: 1px solid var(--border-color);
 }
@@ -694,10 +721,12 @@ a:hover {
 
 .info-item label {
     color: var(--text-muted);
+    flex-shrink: 0;
 }
 
 .info-item span {
     color: var(--text-primary);
+    text-align: right;
 }
 
 .tasks-table, .config-table {

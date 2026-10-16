@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 
-{% block title %}加速库管理{% endblock %}
+{% block title %}{{ _('library.title') }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
-    <h1>加速库管理</h1>
-    <p class="subtitle">安装和管理鲲鹏BoostKit加速库</p>
+    <h1>{{ _('library.title') }}</h1>
+    <p class="subtitle">{{ _('library.subtitle') }}</p>
 </div>
 
 {% if libraries %}
@@ -20,12 +20,12 @@
             <p class="library-desc">{{ library.description }}</p>
             {% if library.manual_download %}
             <div class="library-meta">
-                <span class="badge badge-warning">需手动下载</span>
+                <span class="badge badge-warning">{{ _('library.manual_download') }}</span>
             </div>
             {% endif %}
         </div>
         <div class="library-action">
-            <button class="btn-primary">安装管理</button>
+            <button class="btn-primary">{{ _('library.manage') }}</button>
         </div>
     </div>
     {% endfor %}
@@ -33,7 +33,7 @@
 {% else %}
 <div class="empty-state">
     <span class="icon">&#128230;</span>
-    <p>暂无可用加速库</p>
+    <p>{{ _('library.empty') }}</p>
 </div>
 {% endif %}
 {% endblock %}

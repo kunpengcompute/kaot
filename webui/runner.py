@@ -22,6 +22,8 @@ script_dir = os.path.dirname(os.path.abspath(__file__))
 project_root = os.path.dirname(script_dir)
 sys.path.insert(0, project_root)
 
+from i18n import gettext, localize
+
 
 class KAOTRunner:
     """KAOT WebUI执行引擎"""
@@ -49,34 +51,36 @@ class KAOTRunner:
         with open(self.config_path, 'r', encoding='utf-8') as f:
             return yaml.safe_load(f)
     
-    def get_scenarios(self) -> List[Dict]:
+    def get_scenarios(self, locale: Optional[str] = None) -> List[Dict]:
         scenarios = []
         for name, data in self.config.get('scenarios', {}).items():
             scenarios.append({
                 'name': name,
-                'display_name': data.get('display_name', name),
-                'description': data.get('description', ''),
+                'display_name': localize(data, 'display_name', locale, name),
+                'description': localize(data, 'description', locale),
                 'icon': data.get('icon', 'server'),
                 'feature_count': len(data.get('features', [])),
                 'requires_configfile': data.get('requires_configfile', False),
-                'configfile_hint': data.get('configfile_hint', '')
+                'configfile_hint': localize(data, 'configfile_hint', locale),
+                'configfile_example': data.get('configfile_example', '')
             })
         return scenarios
     
-    def get_scenario_info(self, scenario_name: str) -> Optional[Dict]:
+    def get_scenario_info(self, scenario_name: str, locale: Optional[str] = None) -> Optional[Dict]:
         scenario = self.config.get('scenarios', {}).get(scenario_name)
         if not scenario:
             return None
         return {
             'name': scenario_name,
-            'display_name': scenario.get('display_name', scenario_name),
-            'description': scenario.get('description', ''),
+            'display_name': localize(scenario, 'display_name', locale, scenario_name),
+            'description': localize(scenario, 'description', locale),
             'icon': scenario.get('icon', 'server'),
             'requires_configfile': scenario.get('requires_configfile', False),
-            'configfile_hint': scenario.get('configfile_hint', '')
+            'configfile_hint': localize(scenario, 'configfile_hint', locale),
+            'configfile_example': scenario.get('configfile_example', '')
         }
     
-    def get_features(self, scenario_name: str) -> List[Dict]:
+    def get_features(self, scenario_name: str, locale: Optional[str] = None) -> List[Dict]:
         scenario = self.config.get('scenarios', {}).get(scenario_name)
         if not scenario:
             return []
@@ -85,14 +89,15 @@ class KAOTRunner:
         for feat in scenario.get('features', []):
             features.append({
                 'name': feat.get('name'),
-                'title': feat.get('title', feat.get('name')),
-                'description': feat.get('description', ''),
+                'title': localize(feat, 'title', locale, feat.get('name')),
+                'description': localize(feat, 'description', locale),
                 'needs_reboot': feat.get('needs_reboot', False),
                 'has_params': len(feat.get('params', [])) > 0
             })
         return features
     
-    def get_feature_info(self, scenario_name: str, feature_name: str) -> Optional[Dict]:
+    def get_feature_info(self, scenario_name: str, feature_name: str,
+                         locale: Optional[str] = None) -> Optional[Dict]:
         scenario = self.config.get('scenarios', {}).get(scenario_name)
         if not scenario:
             return None
@@ -105,11 +110,11 @@ class KAOTRunner:
                     param_info = {
                         'name': param.get('name'),
                         'type': param.get('type', 'text'),
-                        'label': param.get('label', param.get('name')),
+                        'label': localize(param, 'label', locale, param.get('name')),
                         'required': param.get('required', False),
                         'default': param.get('default', ''),
-                        'placeholder': param.get('placeholder', ''),
-                        'description': param.get('description', '')
+                        'placeholder': localize(param, 'placeholder', locale),
+                        'description': localize(param, 'description', locale)
                     }
                     if param.get('type') == 'select':
                         param_info['options'] = param.get('options', [])
@@ -120,8 +125,8 @@ class KAOTRunner:
                 
                 return {
                     'name': feature_name,
-                    'title': feat.get('title', feature_name),
-                    'description': feat.get('description', ''),
+                    'title': localize(feat, 'title', locale, feature_name),
+                    'description': localize(feat, 'description', locale),
                     'needs_reboot': feat.get('needs_reboot', False),
                     'params': params_info,
                     'scenario': scenario_name
@@ -173,19 +178,19 @@ class KAOTRunner:
             print(f"从配置文件提取数据库路径失败: {e}")
             return None
     
-    def get_libraries(self) -> List[Dict]:
+    def get_libraries(self, locale: Optional[str] = None) -> List[Dict]:
         libraries = []
         for name, data in self.config.get('libraries', {}).items():
             libraries.append({
                 'name': name,
-                'display_name': data.get('display_name', name),
-                'description': data.get('description', ''),
+                'display_name': localize(data, 'display_name', locale, name),
+                'description': localize(data, 'description', locale),
                 'manual_download': data.get('manual_download', False),
                 'download_url': data.get('download_url', '')
             })
         return libraries
     
-    def get_library_info(self, library_name: str) -> Optional[Dict]:
+    def get_library_info(self, library_name: str, locale: Optional[str] = None) -> Optional[Dict]:
         lib = self.config.get('libraries', {}).get(library_name)
         if not lib:
             return None
@@ -195,18 +200,18 @@ class KAOTRunner:
             param_info = {
                 'name': param.get('name'),
                 'type': param.get('type', 'text'),
-                'label': param.get('label', param.get('name')),
+                'label': localize(param, 'label', locale, param.get('name')),
                 'required': param.get('required', False),
                 'default': param.get('default', ''),
-                'placeholder': param.get('placeholder', ''),
-                'description': param.get('description', '')
+                'placeholder': localize(param, 'placeholder', locale),
+                'description': localize(param, 'description', locale)
             }
             params_info.append(param_info)
         
         return {
             'name': library_name,
-            'display_name': lib.get('display_name', library_name),
-            'description': lib.get('description', ''),
+            'display_name': localize(lib, 'display_name', locale, library_name),
+            'description': localize(lib, 'description', locale),
             'manual_download': lib.get('manual_download', False),
             'download_url': lib.get('download_url', ''),
             'params': params_info
@@ -352,7 +357,7 @@ class KAOTRunner:
         return {
             'task_id': task_id,
             'status': 'started',
-            'message': f'任务 {task_id} 已启动'
+            'message': gettext('messages.task_started', task_id=task_id)
         }
     
     def generate_config_async(self, scenario: str, features: List[str], 
@@ -427,14 +432,14 @@ class KAOTRunner:
     def kill_task(self, task_id: str) -> Dict:
         task = self.get_task_info(task_id)
         if not task:
-            return {'success': False, 'error': '任务不存在'}
+            return {'success': False, 'error': gettext('errors.task_not_found')}
         
         if task.get('status') != 'running':
-            return {'success': False, 'error': f'任务状态为 {task.get("status")}，无法中止'}
+            return {'success': False, 'error': gettext('errors.task_cannot_kill', status=task.get('status'))}
         
         pid = task.get('pid')
         if not pid:
-            return {'success': False, 'error': '无法获取进程PID'}
+            return {'success': False, 'error': gettext('errors.no_pid')}
         
         try:
             os.kill(pid, signal.SIGTERM)
@@ -459,14 +464,14 @@ class KAOTRunner:
                     f.write(f"=== 任务被中止: {task_id} ===\n")
                     f.write(f"中止时间: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
             
-            return {'success': True, 'message': '任务已中止'}
+            return {'success': True, 'message': gettext('messages.task_killed')}
         
         except ProcessLookupError:
             with self._lock:
                 task['status'] = 'killed'
                 task['end_time'] = time.time()
             self._save_task_status(task_id, task)
-            return {'success': True, 'message': '进程已不存在'}
+            return {'success': True, 'message': gettext('messages.process_gone')}
         
         except Exception as e:
             return {'success': False, 'error': str(e)}
@@ -474,10 +479,10 @@ class KAOTRunner:
     def retry_task(self, task_id: str) -> Dict:
         task = self.get_task_info(task_id)
         if not task:
-            return {'success': False, 'error': '任务不存在'}
+            return {'success': False, 'error': gettext('errors.task_not_found')}
         
         if task.get('status') not in ['failed', 'error', 'killed']:
-            return {'success': False, 'error': f'任务状态为 {task.get("status")}，无法重试'}
+            return {'success': False, 'error': gettext('errors.task_cannot_retry', status=task.get('status'))}
         
         task_type = task.get('type')
         params = task.get('params', {})
@@ -509,7 +514,7 @@ class KAOTRunner:
                 params.get('configfile')
             )
         else:
-            return {'success': False, 'error': f'未知任务类型: {task_type}'}
+            return {'success': False, 'error': gettext('errors.unknown_task_type', type=task_type)}
     
     def get_config_files(self) -> List[Dict]:
         files = []
@@ -543,7 +548,7 @@ class KAOTRunner:
         try:
             with open(full_path, 'w', encoding='utf-8') as f:
                 f.write(content)
-            return {'success': True, 'message': f'配置文件 {filename} 已保存'}
+            return {'success': True, 'message': gettext('messages.config_saved', filename=filename)}
         except Exception as e:
             return {'success': False, 'error': str(e)}
     
@@ -552,8 +557,8 @@ class KAOTRunner:
         try:
             if os.path.exists(full_path):
                 os.remove(full_path)
-                return {'success': True, 'message': f'配置文件 {filename} 已删除'}
-            return {'success': False, 'error': '文件不存在'}
+                return {'success': True, 'message': gettext('messages.config_deleted', filename=filename)}
+            return {'success': False, 'error': gettext('errors.file_not_found')}
         except Exception as e:
             return {'success': False, 'error': str(e)}
     

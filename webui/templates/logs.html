@@ -1,53 +1,53 @@
 {% extends "base.html" %}
 
-{% block title %}{{ task.task_id }} - 执行日志{% endblock %}
+{% block title %}{{ task.task_id }} - {{ _('common.execution_log') }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
-    <h1>执行日志</h1>
-    <p class="subtitle">任务ID: {{ task.task_id }}</p>
+    <h1>{{ _('common.execution_log') }}</h1>
+    <p class="subtitle">{{ _('logs.task_id', task_id=task.task_id) }}</p>
     <div class="header-actions">
-        <a href="{{ url_for('tasks_page') }}" class="btn-back">&#8592; 返回任务列表</a>
+        <a href="{{ url_for('tasks_page') }}" class="btn-back">&#8592; {{ _('logs.back') }}</a>
     </div>
 </div>
 
 <div class="task-info-bar">
     <div class="task-meta">
         <span class="meta-item">
-            <label>类型:</label>
+            <label>{{ _('logs.type_label') }}</label>
             {% if task.type == 'generate' %}
-            <span class="badge badge-info">生成配置</span>
+            <span class="badge badge-info">{{ _('task_type.generate') }}</span>
             {% elif task.type == 'execute' %}
-            <span class="badge badge-primary">执行调优</span>
+            <span class="badge badge-primary">{{ _('task_type.execute') }}</span>
             {% elif task.type == 'install' %}
-            <span class="badge badge-success">安装库</span>
+            <span class="badge badge-success">{{ _('task_type.install') }}</span>
             {% elif task.type == 'basecfg' %}
-            <span class="badge badge-secondary">生成基线</span>
+            <span class="badge badge-secondary">{{ _('task_type.basecfg') }}</span>
             {% else %}
             <span class="badge">{{ task.type }}</span>
             {% endif %}
         </span>
         <span class="meta-item">
-            <label>状态:</label>
+            <label>{{ _('logs.status_label') }}</label>
             {% if task.status == 'running' %}
-            <span class="status-running">&#9889; 执行中</span>
+            <span class="status-running">&#9889; {{ _('task_status.running') }}</span>
             {% elif task.status == 'success' %}
-            <span class="status-success">&#10003; 成功</span>
+            <span class="status-success">&#10003; {{ _('task_status.success') }}</span>
             {% elif task.status == 'failed' %}
-            <span class="status-failed">&#10007; 失败</span>
+            <span class="status-failed">&#10007; {{ _('task_status.failed') }}</span>
             {% elif task.status == 'killed' %}
-            <span class="status-killed">&#9888; 已中止</span>
+            <span class="status-killed">&#9888; {{ _('task_status.killed') }}</span>
             {% else %}
             <span>{{ task.status }}</span>
             {% endif %}
         </span>
         <span class="meta-item">
-            <label>开始:</label>
+            <label>{{ _('logs.start_label') }}</label>
             <span>{{ task.start_time | datetime }}</span>
         </span>
         {% if task.end_time %}
         <span class="meta-item">
-            <label>耗时:</label>
+            <label>{{ _('logs.duration_label') }}</label>
             <span>{{ (task.end_time - task.start_time) | duration }}</span>
         </span>
         {% endif %}
@@ -56,11 +56,11 @@
     <div class="task-actions">
         {% if task.status == 'running' %}
         <button class="btn-danger" onclick="killTask()">
-            &#9888; 中止任务
+            &#9888; {{ _('logs.kill_task') }}
         </button>
         {% elif task.status in ['failed', 'error', 'killed'] %}
         <button class="btn-primary" onclick="retryTask()">
-            &#8634; 重试
+            &#8634; {{ _('common.retry') }}
         </button>
         {% endif %}
     </div>
@@ -70,16 +70,16 @@
 <div class="config-view-actions">
     {% if task.params and (task.params.output_file or task.params.target_file) %}
     <button class="btn-secondary" onclick="viewTaskConfig()">
-        &#128196; 查看配置文件
+        &#128196; {{ _('logs.view_config') }}
     </button>
     {% endif %}
     {% if task.type == 'generate' and task.params and task.params.configfile %}
     <button class="btn-secondary" onclick="viewDbConfig()">
-        &#128196; 查看数据库配置
+        &#128196; {{ _('common.view_dbconfig') }}
     </button>
     {% elif task.type == 'execute' and task.params and task.params.target_file %}
     <button class="btn-secondary" onclick="viewDbConfig()">
-        &#128196; 查看数据库配置
+        &#128196; {{ _('common.view_dbconfig') }}
     </button>
     {% endif %}
 </div>
@@ -87,12 +87,12 @@
 
 <div class="log-viewer">
     <div class="log-container">
-        <pre id="log-output">正在加载日志...</pre>
+        <pre id="log-output">{{ _('logs.loading') }}</pre>
     </div>
     <div class="log-footer">
-        <span id="log-status">状态: {{ task.status }}</span>
+        <span id="log-status">{{ _('logs.status_text', status=task.status) }}</span>
         {% if task.status == 'running' %}
-        <button class="btn-small" onclick="refreshLogs()">刷新</button>
+        <button class="btn-small" onclick="refreshLogs()">{{ _('logs.refresh') }}</button>
         {% endif %}
     </div>
 </div>
@@ -100,7 +100,7 @@
 <div id="config-modal" class="modal" style="display: none;">
     <div class="modal-content">
         <div class="modal-header">
-            <h3 id="modal-title">配置文件内容</h3>
+            <h3 id="modal-title">{{ _('common.config_content') }}</h3>
             <button class="modal-close" onclick="closeModal()">&times;</button>
         </div>
         <div class="modal-body">
@@ -133,12 +133,12 @@ function loadFullLog() {
         if (data.content) {
             logOutput.innerHTML = parseLogColors(data.content);
         } else {
-            logOutput.textContent = '无日志内容';
+            logOutput.textContent = t('js.no_log_content');
         }
         logPos = data.pos;
     })
     .catch(e => {
-        document.getElementById('log-output').textContent = '日志加载失败: ' + e;
+        document.getElementById('log-output').textContent = t('js.log_load_failed', {error: e});
     });
 }
 
@@ -162,18 +162,18 @@ function pollLogs() {
             logOutput.scrollTop = logOutput.scrollHeight;
         }
         
-        document.getElementById('log-status').textContent = '状态: ' + data.status;
+        document.getElementById('log-status').textContent = t('js.status_text', {status: data.status});
         
         if (data.status === 'running') {
             logTimer = setTimeout(pollLogs, 500);
         } else {
             isRunning = false;
-            document.getElementById('log-status').textContent = '状态: ' + data.status + ' (已完成)';
-            showToast('任务执行' + (data.status === 'success' ? '成功' : '失败'), data.status);
+            document.getElementById('log-status').textContent = t('js.status_text_done', {status: data.status});
+            showToast(t(data.status === 'success' ? 'js.task_succeeded' : 'js.task_failed'), data.status);
         }
     })
     .catch(e => {
-        console.error('日志获取失败:', e);
+        console.error(t('js.log_fetch_failed'), e);
         logTimer = setTimeout(pollLogs, 1000);
     });
 }
@@ -187,11 +187,11 @@ function refreshLogs() {
 }
 
 function killTask() {
-    if (!confirm('确定要中止任务吗？')) return;
+    if (!confirm(t('js.confirm_kill'))) return;
     
     const btn = event.target;
     btn.disabled = true;
-    btn.textContent = '中止中...';
+    btn.textContent = t('js.killing');
     
     fetch(`/api/kill/${taskId}`, {method: 'POST'})
     .then(r => r.json())
@@ -199,45 +199,45 @@ function killTask() {
         if (data.success) {
             clearTimeout(logTimer);
             isRunning = false;
-            document.getElementById('log-status').textContent = '状态: killed (已中止)';
-            showToast('任务已中止', 'warning');
+            document.getElementById('log-status').textContent = t('js.status_killed');
+            showToast(t('js.task_killed'), 'warning');
             setTimeout(() => location.reload(), 1000);
         } else {
-            alert('中止失败: ' + data.error);
+            alert(t('js.kill_failed', {error: data.error}));
             btn.disabled = false;
-            btn.textContent = '⚠ 中止任务';
+            btn.textContent = t('js.kill_task_button');
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
         btn.disabled = false;
-        btn.textContent = '⚠ 中止任务';
+        btn.textContent = t('js.kill_task_button');
     });
 }
 
 function retryTask() {
-    if (!confirm('确定要重试此任务吗？')) return;
+    if (!confirm(t('js.confirm_retry'))) return;
     
     const btn = event.target;
     btn.disabled = true;
-    btn.textContent = '重试中...';
+    btn.textContent = t('js.retrying');
     
     fetch(`/api/retry/${taskId}`, {method: 'POST'})
     .then(r => r.json())
     .then(data => {
         if (data.task_id) {
-            showToast('重试任务已启动', 'success');
+            showToast(t('js.retry_started'), 'success');
             location.href = '/logs/' + data.task_id;
         } else {
-            alert('重试失败: ' + data.error);
+            alert(t('js.retry_failed', {error: data.error}));
             btn.disabled = false;
-            btn.textContent = '↺ 重试';
+            btn.textContent = t('js.retry_button');
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
         btn.disabled = false;
-        btn.textContent = '↺ 重试';
+        btn.textContent = t('js.retry_button');
     });
 }
 
@@ -246,13 +246,13 @@ function viewTaskConfig() {
     .then(r => r.json())
     .then(data => {
         if (data.error) {
-            alert('获取配置失败: ' + data.error);
+            alert(t('js.get_config_failed', {error: data.error}));
         } else {
-            showModal('配置文件: ' + data.filename, data.content);
+            showModal(t('js.config_file_title', {filename: data.filename}), data.content);
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
     });
 }
 
@@ -261,13 +261,13 @@ function viewDbConfig() {
     .then(r => r.json())
     .then(data => {
         if (data.error) {
-            alert('获取数据库配置失败: ' + data.error);
+            alert(t('js.get_dbconfig_failed', {error: data.error}));
         } else {
-            showModal('数据库配置文件: ' + data.filename, data.content);
+            showModal(t('js.dbconfig_file_title', {filename: data.filename}), data.content);
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
     });
 }
 

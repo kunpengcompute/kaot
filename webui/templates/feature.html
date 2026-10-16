@@ -1,27 +1,27 @@
 {% extends "base.html" %}
 
-{% block title %}{{ feature.title }} - 配置执行{% endblock %}
+{% block title %}{{ feature.title }} - {{ _('common.configure_run') }}{% endblock %}
 
 {% block content %}
 <div class="page-header">
     <h1>{{ feature.title }}</h1>
     <p class="subtitle">{{ feature.description }}</p>
     <div class="header-actions">
-        <a href="{{ url_for('scenario_page', name=scenario.name) }}" class="btn-back">&#8592; 返回场景</a>
-        <a href="{{ url_for('index') }}" class="btn-back">&#8592; 返回首页</a>
+        <a href="{{ url_for('scenario_page', name=scenario.name) }}" class="btn-back">&#8592; {{ _('feature.back_to_scenario') }}</a>
+        <a href="{{ url_for('index') }}" class="btn-back">&#8592; {{ _('common.back_home') }}</a>
     </div>
 </div>
 
 {% if feature.needs_reboot %}
 <div class="warning-box">
-    <strong>注意：</strong> 此调优项执行后需要重启服务器才能生效
+    <strong>{{ _('common.notice') }}</strong> {{ _('feature.reboot_notice') }}
 </div>
 {% endif %}
 
 <div class="feature-layout">
     <div class="feature-main">
         <div class="form-section" id="form-section">
-            <h2>参数配置</h2>
+            <h2>{{ _('feature.params_title') }}</h2>
             
             {% if feature.params %}
             <form id="feature-form" class="param-form">
@@ -44,7 +44,7 @@
                     {% if param.type == 'select' %}
                     <select name="{{ param.name }}" id="{{ param.name }}"
                             {% if param.required %}required{% endif %}>
-                        <option value="">-- 请选择 --</option>
+                        <option value="">{{ _('feature.select_placeholder') }}</option>
                         {% for option in param.options %}
                         <option value="{{ option }}" 
                                 {% if option == param.default %}selected{% endif %}>
@@ -72,17 +72,17 @@
                 
                 <div class="form-actions">
                     <button type="submit" class="btn-primary btn-large" id="execute-btn">
-                        生成配置并执行
+                        {{ _('feature.generate_and_run') }}
                     </button>
                 </div>
             </form>
             
             {% else %}
             <div class="no-params-message">
-                <p>此调优项无需参数配置，可直接执行</p>
+                <p>{{ _('feature.no_params') }}</p>
                 <div class="form-actions">
                     <button class="btn-primary btn-large" onclick="executeNoParams()">
-                        直接执行
+                        {{ _('feature.run_directly') }}
                     </button>
                 </div>
             </div>
@@ -90,54 +90,54 @@
         </div>
         
         <div class="log-section" id="log-section" style="display: none;">
-            <h3>执行日志</h3>
+            <h3>{{ _('common.execution_log') }}</h3>
             <div class="log-container">
                 <pre id="log-output"></pre>
             </div>
             <div class="log-status">
-                <span id="log-status-text">执行中...</span>
+                <span id="log-status-text">{{ _('common.running') }}</span>
                 <span id="log-time"></span>
                 <button id="kill-btn" class="btn-danger" onclick="killTask()" style="display: none;">
-                    中止执行
+                    {{ _('common.abort_execution') }}
                 </button>
             </div>
             <div class="log-actions" style="display: none;">
                 <button class="btn-primary" onclick="showForm()">
-                    重新执行
+                    {{ _('feature.rerun') }}
                 </button>
                 <a href="{{ url_for('scenario_page', name=scenario.name) }}" class="btn-secondary">
-                    返回场景
+                    {{ _('feature.back_to_scenario') }}
                 </a>
             </div>
         </div>
     </div>
     
     <div class="feature-sidebar">
-        <h3>调优项信息</h3>
+        <h3>{{ _('feature.info_title') }}</h3>
         <div class="info-box">
             <div class="info-item">
-                <label>名称</label>
+                <label>{{ _('common.name') }}</label>
                 <span>{{ feature.name }}</span>
             </div>
             <div class="info-item">
-                <label>所属场景</label>
+                <label>{{ _('feature.scenario') }}</label>
                 <span>{{ scenario.display_name }}</span>
             </div>
             {% if feature.needs_reboot %}
             <div class="info-item">
-                <label>生效方式</label>
-                <span class="badge badge-warning">需重启</span>
+                <label>{{ _('feature.apply_mode') }}</label>
+                <span class="badge badge-warning">{{ _('common.needs_reboot') }}</span>
             </div>
             {% endif %}
         </div>
         
         <div class="help-box">
-            <h4>执行流程</h4>
+            <h4>{{ _('feature.flow_title') }}</h4>
             <ol>
-                <li>填写参数配置</li>
-                <li>点击「生成配置并执行」</li>
-                <li>查看实时日志</li>
-                <li>等待执行完成</li>
+                <li>{{ _('feature.flow_step1') }}</li>
+                <li>{{ _('feature.flow_step2') }}</li>
+                <li>{{ _('feature.flow_step3') }}</li>
+                <li>{{ _('feature.flow_step4') }}</li>
             </ol>
         </div>
     </div>
@@ -185,7 +185,7 @@ function startExecution(params) {
     const executeBtn = document.getElementById('execute-btn');
     if (executeBtn) {
         executeBtn.disabled = true;
-        executeBtn.textContent = '执行中...';
+        executeBtn.textContent = t('js.running');
     }
     
     const outputFile = 'feature_' + featureName + '_' + Date.now() + '.yaml';
@@ -203,10 +203,10 @@ function startExecution(params) {
     .then(r => r.json())
     .then(data => {
         if (data.error) {
-            alert('生成失败: ' + data.error);
+            alert(t('js.generate_failed', {error: data.error}));
             if (executeBtn) {
                 executeBtn.disabled = false;
-                executeBtn.textContent = '生成配置并执行';
+                executeBtn.textContent = t('js.generate_and_run');
             }
         } else {
             currentTaskId = data.task_id;
@@ -219,10 +219,10 @@ function startExecution(params) {
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
         if (executeBtn) {
             executeBtn.disabled = false;
-            executeBtn.textContent = '生成配置并执行';
+            executeBtn.textContent = t('js.generate_and_run');
         }
     });
 }
@@ -240,11 +240,11 @@ function executeGeneratedConfig(outputFile, params) {
     .then(r => r.json())
     .then(data => {
         if (data.error) {
-            appendLog('执行失败: ' + data.error);
+            appendLog(t('js.execute_failed', {error: data.error}));
         }
     })
     .catch(e => {
-        appendLog('执行请求失败: ' + e);
+        appendLog(t('js.execute_request_failed', {error: e}));
     });
 }
 
@@ -252,7 +252,7 @@ function showLogSection() {
     document.getElementById('log-section').style.display = 'block';
     document.getElementById('form-section').style.display = 'none';
     document.getElementById('log-output').innerHTML = '';
-    document.getElementById('log-status-text').textContent = '执行中...';
+    document.getElementById('log-status-text').textContent = t('js.running');
     document.getElementById('kill-btn').style.display = 'inline-block';
 }
 
@@ -264,7 +264,7 @@ function showForm() {
     const executeBtn = document.getElementById('execute-btn');
     if (executeBtn) {
         executeBtn.disabled = false;
-        executeBtn.textContent = '生成配置并执行';
+        executeBtn.textContent = t('js.generate_and_run');
     }
 }
 
@@ -303,7 +303,7 @@ function pollLogs() {
         }
     })
     .catch(e => {
-        console.error('日志获取失败:', e);
+        console.error(t('js.log_fetch_failed'), e);
         logTimer = setTimeout(pollLogs, 1000);
     });
 }
@@ -317,19 +317,19 @@ function finishExecution(status) {
     killBtn.style.display = 'none';
     
     if (status === 'success') {
-        statusText.textContent = '执行成功';
+        statusText.textContent = t('js.status_success');
         statusText.className = 'status-success';
     } else if (status === 'failed') {
-        statusText.textContent = '执行失败';
+        statusText.textContent = t('js.status_failed');
         statusText.className = 'status-failed';
     } else {
-        statusText.textContent = '执行出错';
+        statusText.textContent = t('js.status_error');
         statusText.className = 'status-error';
     }
     
     if (executeBtn) {
         executeBtn.disabled = false;
-        executeBtn.textContent = '重新执行';
+        executeBtn.textContent = t('js.rerun');
     }
     
     if (logActions) {
@@ -340,17 +340,17 @@ function finishExecution(status) {
 function killTask() {
     if (!currentTaskId) return;
     
-    if (!confirm('确定要中止当前任务吗？')) return;
+    if (!confirm(t('js.confirm_kill_current'))) return;
     
     const killBtn = document.getElementById('kill-btn');
     killBtn.disabled = true;
-    killBtn.textContent = '中止中...';
+    killBtn.textContent = t('js.killing');
     
     fetch(`/api/kill/${currentTaskId}`, {method: 'POST'})
     .then(r => r.json())
     .then(data => {
         if (data.success) {
-            document.getElementById('log-status-text').textContent = '已中止';
+            document.getElementById('log-status-text').textContent = t('js.killed');
             document.getElementById('log-status-text').className = 'status-killed';
             killBtn.style.display = 'none';
             clearTimeout(logTimer);
@@ -358,7 +358,7 @@ function killTask() {
             const executeBtn = document.getElementById('execute-btn');
             if (executeBtn) {
                 executeBtn.disabled = false;
-                executeBtn.textContent = '重新执行';
+                executeBtn.textContent = t('js.rerun');
             }
             
             const logActions = document.querySelector('.log-actions');
@@ -366,15 +366,15 @@ function killTask() {
                 logActions.style.display = 'block';
             }
         } else {
-            alert('中止失败: ' + data.error);
+            alert(t('js.kill_failed', {error: data.error}));
             killBtn.disabled = false;
-            killBtn.textContent = '中止执行';
+            killBtn.textContent = t('js.abort_execution');
         }
     })
     .catch(e => {
-        alert('请求失败: ' + e);
+        alert(t('js.request_failed', {error: e}));
         killBtn.disabled = false;
-        killBtn.textContent = '中止执行';
+        killBtn.textContent = t('js.abort_execution');
     });
 }
 </script>
