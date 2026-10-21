@@ -57,7 +57,7 @@ def index():
 def scenario_page(name):
     scenario_info = runner.get_scenario_info(name)
     if not scenario_info:
-        return render_template('error.html', message=i18n.gettext('errors.scenario_not_found'))
+        return render_template('error.html', message=i18n.gettext('errors.scenario_not_found')), 404
     
     features = runner.get_features(name)
     return render_template('scenario.html', scenario=scenario_info, features=features)
@@ -67,7 +67,7 @@ def scenario_page(name):
 def feature_page(scenario, feature_name):
     feature_info = runner.get_feature_info(scenario, feature_name)
     if not feature_info:
-        return render_template('error.html', message=i18n.gettext('errors.feature_not_found'))
+        return render_template('error.html', message=i18n.gettext('errors.feature_not_found')), 404
     
     scenario_info = runner.get_scenario_info(scenario)
     return render_template('feature.html', feature=feature_info, scenario=scenario_info)
@@ -83,7 +83,7 @@ def library_page():
 def library_detail_page(name):
     library_info = runner.get_library_info(name)
     if not library_info:
-        return render_template('error.html', message=i18n.gettext('errors.library_not_found'))
+        return render_template('error.html', message=i18n.gettext('errors.library_not_found')), 404
     return render_template('library_detail.html', library=library_info)
 
 
@@ -97,7 +97,7 @@ def tasks_page():
 def logs_page(task_id):
     task = runner.get_task_info(task_id)
     if not task:
-        return render_template('error.html', message=i18n.gettext('errors.task_not_found'))
+        return render_template('error.html', message=i18n.gettext('errors.task_not_found')), 404
     return render_template('logs.html', task=task)
 
 
@@ -111,7 +111,7 @@ def config_page():
 def config_detail_page(filename):
     content = runner.get_config_content(filename)
     if content is None:
-        return render_template('error.html', message=i18n.gettext('errors.config_not_found'))
+        return render_template('error.html', message=i18n.gettext('errors.config_not_found')), 404
     return render_template('config_detail.html', filename=filename, content=content)
 
 
@@ -125,10 +125,12 @@ def switch_language(locale):
     return response
 
 
-@app.route('/error')
-def error_page():
-    message = request.args.get('message', i18n.gettext('errors.unknown'))
-    return render_template('error.html', message=message)
+@app.errorhandler(404)
+def page_not_found(error):
+    message = i18n.gettext('errors.page_not_found')
+    if request.path.startswith('/api/'):
+        return jsonify({'error': message}), 404
+    return render_template('error.html', message=message), 404
 
 
 @app.route('/api/scenarios')
