@@ -355,7 +355,30 @@ class TestFlaskRoutes:
         """测试任务列表路由"""
         response = client.get("/tasks")
         assert response.status_code == 200
-    
+
+    def test_tasks_route_with_running_task(self, client) -> None:
+        """测试存在执行中任务时任务列表路由正常返回，并显示已运行时长"""
+        import re
+        import time
+        from app import runner
+
+        task_id = f"test_running_task_{int(time.time())}"
+        runner.running_tasks[task_id] = {
+            "task_id": task_id,
+            "type": "execute",
+            "status": "running",
+            "start_time": time.time() - 90,
+            "params": {}
+        }
+        try:
+            response = client.get("/tasks")
+            assert response.status_code == 200, "存在执行中任务时/tasks应返回200"
+            html = response.get_data(as_text=True)
+            assert task_id in html
+            assert re.search(r"1m 3[01]s", html), "执行中任务应显示已运行时长"
+        finally:
+            runner.running_tasks.pop(task_id, None)
+
     def test_config_route(self, client) -> None:
         """测试配置文件路由"""
         response = client.get("/config")
