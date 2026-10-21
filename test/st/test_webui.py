@@ -440,6 +440,96 @@ class TestFlaskRoutes:
         assert isinstance(data, list)
 
 
+class TestScenarioSelection:
+    """场景页调优项勾选测试：取消全部勾选时不再按全选处理"""
+
+    # 在Node.js中用最小化的页面对象执行场景页内联脚本，模拟勾选与取消勾选
+    NODE_SCRIPT = r"""
+    const vm = require('vm');
+    const script = require('fs').readFileSync(0, 'utf8');
+    const makeBox = (value) => ({
+        value, checked: true, listeners: [],
+        addEventListener(type, fn) { this.listeners.push(fn); },
+        set(checked) { this.checked = checked; this.listeners.forEach(fn => fn()); }
+    });
+    const boxes = [makeBox('a'), makeBox('b')];
+    const classes = new Set();
+    const hint = {textContent: '', classList: {add: c => classes.add(c), remove: c => classes.delete(c)}};
+    const button = {disabled: false};
+    const messages = {'js.select_at_least_one': 'NONE', 'js.selected_count': '{count}/{total}'};
+    const context = vm.createContext({
+        document: {
+            querySelectorAll: sel => sel === '.feature-select:checked' ? boxes.filter(b => b.checked) : boxes,
+            getElementById: id => ({'selection-hint': hint, 'generate-btn': button})[id]
+        },
+        window: {addEventListener() {}},
+        t: (key, params) => (messages[key] || key).replace(/\{(\w+)\}/g, (m, name) => params ? params[name] : m),
+        alert() {}
+    });
+    vm.runInContext(script, context);
+    const snapshot = () => ({
+        selected: Array.from(vm.runInContext('getSelectedFeatures()', context)),
+        hint: hint.textContent,
+        warning: classes.has('warning'),
+        disabled: button.disabled
+    });
+    const result = {initial: snapshot()};
+    boxes.forEach(b => b.set(false));
+    result.none = snapshot();
+    boxes[1].set(true);
+    result.one = snapshot();
+    console.log(JSON.stringify(result));
+    """
+
+    @pytest.fixture
+    def client(self) -> None:
+        """获取Flask测试客户端"""
+        sys.path.insert(0, str(WEBUI_DIR))
+
+        try:
+            from app import app as flask_app
+            flask_app.testing = True
+            client = flask_app.test_client()
+            yield client
+        except Exception as e:
+            pytest.skip(f"无法加载Flask应用: {e}")
+        finally:
+            sys.path.pop(0)
+
+    def test_selection_hint_rendered(self, client) -> None:
+        """测试场景页渲染已选数量提示，默认全部勾选"""
+        from app import runner
+
+        total = len(runner.get_features("common"))
+        html = client.get("/scenario/common").get_data(as_text=True)
+        assert 'id="generate-btn"' in html
+        assert f"已选择 {total} / {total} 个调优项" in html
+
+    def test_unchecking_all_disables_generate(self, client) -> None:
+        """测试取消全部勾选后：选中列表为空、生成按钮禁用、显示提示；重新勾选后恢复"""
+        import re
+        import shutil
+
+        node = shutil.which("node")
+        if not node:
+            pytest.skip("未安装Node.js")
+
+        html = client.get("/scenario/common").get_data(as_text=True)
+        script = next(s for s in re.findall(r"<script>(.*?)</script>", html, re.S)
+                      if "getSelectedFeatures" in s)
+        result = subprocess.run(
+            [node, "-e", self.NODE_SCRIPT],
+            input=script, capture_output=True, text=True, timeout=30
+        )
+        assert result.returncode == 0, result.stderr
+        data = json.loads(result.stdout)
+
+        assert data["initial"] == {"selected": ["a", "b"], "hint": "2/2", "warning": False, "disabled": False}
+        assert data["none"] == {"selected": [], "hint": "NONE", "warning": True, "disabled": True}, \
+            "取消全部勾选时不应按全选处理"
+        assert data["one"] == {"selected": ["b"], "hint": "1/2", "warning": False, "disabled": False}
+
+
 class TestKAOTRunner:
     """KAOTRunner功能测试"""
     
