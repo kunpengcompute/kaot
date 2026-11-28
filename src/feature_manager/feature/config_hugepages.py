@@ -14,11 +14,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ===========================================================================
+import os
 import subprocess
 import re
 from src.feature_manager.feature import register_feature
 from src.feature_manager.feature.base import BaseFeature
 from src.utils.log import get_logger
+from src.utils import file_edit
 
 logger = get_logger(__name__)
 
@@ -91,40 +93,18 @@ class ConfigHugepages(BaseFeature):
         self, hugepagesz: str, hugepages: int, grub_file="/etc/default/grub"
     ):
         """
-        修改 /etc/default/grub 文件中的 GRUB_CMDLINE_LINUX 行，添加或更新 hugepages 参数
+        修改 /etc/default/grub 文件中的 GRUB_CMDLINE_LINUX 行，添加或更新 hugepages 参数。
+        通过 file_edit 在 flock 锁内重读并原子替换，避免并发覆盖。
         """
-        with open(grub_file, "r") as f:
-            lines = f.readlines()
-
-        new_lines = []
-        pattern = re.compile(r'^(GRUB_CMDLINE_LINUX\s*=\s*")(.*)(")$')
-
-        for line in lines:
-            match = pattern.match(line)
-            if match:
-                prefix, content, suffix = match.groups()
-
-                # 删除已有的 hugepages 参数，避免重复
-                content = re.sub(r"hugepagesz=\S+", "", content)
-                content = re.sub(r"hugepages=\S+", "", content)
-
-                # 拼接新的参数
-                extra = f"hugepagesz={hugepagesz} hugepages={hugepages}"
-                # 去掉多余空格再拼接
-                content = content.strip()
-                if content:
-                    content = f"{content} {extra}"
-                else:
-                    content = extra
-
-                line = f"{prefix}{content}{suffix}\n"
-
-            new_lines.append(line)
-
-        # 写回文件
-        with open(grub_file, "w") as f:
-            f.writelines(new_lines)
-
+        if not os.path.exists(grub_file):
+            raise RuntimeError(f"{grub_file} not found")
+        file_edit.safe_update(
+            grub_file,
+            lambda content: file_edit.update_grub_cmdline(
+                content, {"hugepagesz": hugepagesz, "hugepages": hugepages}
+            ),
+            lock_name="grub",
+        )
         logger.warning(
             "GRUB_CMDLINE_LINUX has been updated. Changes will take effect after reboot."
         )
@@ -161,14 +141,45 @@ class ConfigHugepages(BaseFeature):
         return pagesizes
 
     def _apply_config_impl(self):
-        import os
-
         """
-        根据配置文件执行配置内存大页的操作
+        根据配置文件执行配置内存大页的操作。
+        基线为 NA/-1 时作为回滚模式：删除本次目标 pagesize 对应的 fstab/GRUB 配置。
         """
-        exist_hugepagesz = self._extract_from_fstab()
         hugepagesz = self.hugepagesz
         hugepages = self.hugepages
+
+        if str(hugepagesz).upper() == "NA" or (isinstance(hugepages, int) and hugepages < 0):
+            target = getattr(self, "_applied_target", None)
+            target_ps = getattr(target, "hugepagesz", None) if target is not None else None
+            if target_ps and str(target_ps).upper() != "NA":
+                if os.path.exists("/etc/fstab"):
+                    file_edit.safe_update(
+                        "/etc/fstab",
+                        lambda content: file_edit.remove_fstab_hugepage(content, target_ps),
+                        lock_name="fstab",
+                    )
+                file_edit.safe_update(
+                    "/etc/default/grub",
+                    lambda content: file_edit.update_grub_cmdline(
+                        content, {"hugepagesz": None, "hugepages": None}
+                    ),
+                    lock_name="grub",
+                )
+                try:
+                    subprocess.run(
+                        ["grub2-mkconfig", "-o", "/boot/grub2/grub.cfg"],
+                        capture_output=True,
+                        text=True,
+                        timeout=10,
+                        check=True,
+                    )
+                except Exception as e:
+                    logger.error(f"Failed to regenerate grub after rollback: {e}")
+                    return {"status": "error", "message": f"Grub rollback failed: {e}"}
+                logger.warning(f"Rollback removed hugepages configuration for pagesize {target_ps}.")
+                return {"status": "success", "message": "Hugepages rollback applied."}
+            logger.warning("Cannot rollback hugepages: target configuration is missing.")
+            return {"status": "error", "message": "Cannot rollback hugepages without target info."}
 
         valid_hugepagesz_values = []
         content = os.listdir("/sys/kernel/mm/hugepages")
@@ -206,10 +217,14 @@ class ConfigHugepages(BaseFeature):
             ["mkdir","-p",f"/mnt/kap/huge_{hugepagesz}"],
         ]
         
-        if hugepagesz not in exist_hugepagesz:
-            fstab_entry = f"none /mnt/kap/huge_{hugepagesz} hugetlbfs pagesize={hugepagesz} 0 0"
-            with open("/etc/fstab", "a") as f:
-                f.write(fstab_entry + "\n")
+        if not os.path.exists("/etc/fstab"):
+            raise RuntimeError("/etc/fstab not found")
+        mountpoint = f"/mnt/kap/huge_{hugepagesz}"
+        file_edit.safe_update(
+            "/etc/fstab",
+            lambda content: file_edit.upsert_fstab_hugepage(content, hugepagesz, mountpoint),
+            lock_name="fstab",
+        )
 
         timeout = 10
         for cmd in commands:
