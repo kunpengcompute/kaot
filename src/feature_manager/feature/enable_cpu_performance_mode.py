@@ -19,6 +19,7 @@ import re
 import signal
 import subprocess
 import platform
+from typing import Optional
 from src.feature_manager.feature import register_feature
 from src.feature_manager.feature.base import BaseFeature
 from src.utils.log import get_logger
@@ -61,7 +62,7 @@ class EnableCPUPerformanceMode(BaseFeature):
 
     def _update_grub(
         self,
-        cpufreq_default_governor: str,
+        cpufreq_default_governor: Optional[str],
         grub_file="/etc/default/grub",
     ):
         """
@@ -101,36 +102,12 @@ class EnableCPUPerformanceMode(BaseFeature):
             "GRUB_CMDLINE_LINUX has been updated. The changes will take effect after reboot."
         )
 
-    def _apply_config_impl(self):
+    def _run_grub2_mkconfig(self):
         """
-        根据配置文件执行启用高性能模式的操作
+        重新生成 /boot/grub2/grub.cfg，保证其与 /etc/default/grub 一致
         """
-        cpufreq_default_governor = self.cpufreq_default_governor
-        if cpufreq_default_governor == "NA":
-            self._update_grub(cpufreq_default_governor=None)
-            logger.info("cpufreq.default_governor was not set; skipping grub regeneration (nothing to roll back).")
-            return {"status": "success", "message": "cpufreq.default_governor not set, skipped"}
-        # 硬编码支持的CPU调速器
-        valid_values = ["performance", "powersave", "userspace", "ondemand", "conservative"]
-        kernel_version = platform.release()
-        match = re.match(r'^(\d+)\.(\d+)', kernel_version)
-
-        if match:
-            major, minor = int(match.group(1)), int(match.group(2))
-            if ((major > 4) or (major == 4 and minor >= 7)) and "schedutil" not in valid_values:
-                valid_values.append("schedutil")
-
-        if cpufreq_default_governor not in valid_values:
-            raise RuntimeError(
-                f"Invalid cpufreq.default_governor configuration! "
-                f"Current value: {cpufreq_default_governor}, "
-                f"valid values are: {valid_values}"
-            )
-
-        self._update_grub(cpufreq_default_governor=cpufreq_default_governor)
-
         commands = [
-            ["grub2-mkconfig","-o","/boot/grub2/grub.cfg"],
+            ["grub2-mkconfig", "-o", "/boot/grub2/grub.cfg"],
         ]
 
         timeout = 120
@@ -148,11 +125,45 @@ class EnableCPUPerformanceMode(BaseFeature):
             except subprocess.TimeoutExpired:
                 try:
                     os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                except Exception:
-                    pass
-                proc.communicate()
+                except Exception as kill_err:
+                    logger.warning(f"Failed to kill process group of command {cmd}: {kill_err}")
+                try:
+                    proc.communicate(timeout=5)
+                except Exception as reap_err:
+                    logger.warning(f"Failed to reap process of command {cmd} after kill: {reap_err}")
                 raise
             if proc.returncode != 0:
                 raise subprocess.CalledProcessError(proc.returncode, cmd, out, err)
             if out.strip():
                 logger.info(f"Command {cmd} output: {out.strip()}")
+
+    def _apply_config_impl(self):
+        """
+        根据配置文件执行启用高性能模式的操作
+        """
+        cpufreq_default_governor = self.cpufreq_default_governor
+        if cpufreq_default_governor == "NA":
+            logger.info("cpufreq.default_governor not set; removing it from grub and regenerating grub config.")
+            self._update_grub(cpufreq_default_governor=None)
+            self._run_grub2_mkconfig()
+            return {"status": "success", "message": "cpufreq.default_governor not set, grub config regenerated"}
+        # 硬编码支持的CPU调速器
+        valid_values = ["performance", "powersave", "userspace", "ondemand", "conservative"]
+        kernel_version = platform.release()
+        match = re.match(r'^(\d+)\.(\d+)', kernel_version)
+
+        if match:
+            major, minor = int(match.group(1)), int(match.group(2))
+            if (major > 4) or (major == 4 and minor >= 7):
+                valid_values.append("schedutil")
+
+        if cpufreq_default_governor not in valid_values:
+            raise RuntimeError(
+                f"Invalid cpufreq.default_governor configuration! "
+                f"Current value: {cpufreq_default_governor}, "
+                f"valid values are: {valid_values}"
+            )
+
+        self._update_grub(cpufreq_default_governor=cpufreq_default_governor)
+
+        self._run_grub2_mkconfig()
