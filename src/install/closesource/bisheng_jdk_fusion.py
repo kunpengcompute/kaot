@@ -18,6 +18,7 @@
 import os
 import subprocess
 from src.utils.log import get_logger
+from src.utils.integrity import IntegrityError, verify_file
 
 # 全局安装目录配置
 DEST_DIR = "/usr/local/bisheng_jdk_fusion"
@@ -74,6 +75,11 @@ def install_bisheng_jdk_fusion(install_dir):
         install_dir = os.path.dirname(install_dir)
     else:
         logger.error("install_dir is neither a directory nor a file.")
+        return
+    try:
+        verify_file(package_path)
+    except IntegrityError as e:
+        logger.error(f"Integrity verification failed for {package_path}: {e}")
         return
     # 解压前，记录目录集合
     before_dirs = set([d for d in os.listdir(install_dir) if os.path.isdir(os.path.join(install_dir, d))])

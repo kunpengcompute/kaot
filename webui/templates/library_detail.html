@@ -208,29 +208,51 @@ function startLogPolling() {
 function pollLogs() {
     if (!currentTaskId) return;
     
-    fetch(`/api/logs/${currentTaskId}?pos=${logPos}`)
-    .then(r => r.json())
-    .then(data => {
-        if (data.content) {
-            const logOutput = document.getElementById('log-output');
-            const coloredContent = parseLogColors(data.content);
-            logOutput.insertAdjacentHTML('beforeend', coloredContent);
-            logPos = data.pos;
-            logOutput.scrollTop = logOutput.scrollHeight;
-        }
-        
-        if (data.status === 'running') {
-            document.getElementById('kill-btn').style.display = 'inline-block';
-            logTimer = setTimeout(pollLogs, 500);
-        } else {
-            document.getElementById('kill-btn').style.display = 'none';
-            finishExecution(data.status);
-        }
-    })
-    .catch(e => {
-        console.error(t('js.log_fetch_failed'), e);
-        logTimer = setTimeout(pollLogs, 1000);
-    });
+    let guard = 0;
+    let status = 'running';
+    let truncated = false;
+    
+    function fetchChunk() {
+        const prevPos = logPos;
+        fetch(`/api/logs/${currentTaskId}?pos=${logPos}`)
+        .then(r => r.json())
+        .then(data => {
+            if (data.content) {
+                const logOutput = document.getElementById('log-output');
+                const coloredContent = parseLogColors(data.content);
+                logOutput.insertAdjacentHTML('beforeend', coloredContent);
+                logPos = data.pos;
+                logOutput.scrollTop = logOutput.scrollHeight;
+            }
+            
+            status = data.status;
+            truncated = !!data.truncated;
+            guard += 1;
+            
+            if (truncated && data.pos > prevPos && guard < 8) {
+                fetchChunk();
+                return;
+            }
+            
+            if (status === 'running') {
+                document.getElementById('kill-btn').style.display = 'inline-block';
+            } else {
+                document.getElementById('kill-btn').style.display = 'none';
+            }
+            
+            if (status === 'running' || truncated) {
+                logTimer = setTimeout(pollLogs, truncated ? 50 : 500);
+            } else {
+                finishExecution(status);
+            }
+        })
+        .catch(e => {
+            console.error(t('js.log_fetch_failed'), e);
+            logTimer = setTimeout(pollLogs, 1000);
+        });
+    }
+    
+    fetchChunk();
 }
 
 function finishExecution(status) {

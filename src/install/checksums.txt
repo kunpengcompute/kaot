@@ -1,0 +1,20 @@
+# KAOT 安装包 SHA256 清单
+#
+# 格式（与 sha256sum 一致）：
+#   <sha256>  <filename>
+#
+# 请在可信的构建/发布环境生成并提交本文件，例如：
+#   cd <安装包所在目录>
+#   sha256sum BoostKit-ksl_2.5.2.zip \
+#             boostkit-ksl*.rpm \
+#             ragel-6.10.tar.gz \
+#             boost_1_87_0.tar.gz \
+#             pcre-8.43.tar.gz \
+#             build.sh \
+#             v5.4.2.aarch64.zip \
+#             khsel_enhanced.patch \
+#             *bisheng*fusion*aarch64.tar.gz >> <repo>/src/install/checksums.txt
+#
+# 未登记的文件默认拒绝安装（fail-closed）。
+# 仅测试/应急场景可设置 KAOT_INSTALL_ALLOW_UNVERIFIED=1 显式放行。
+# 也可通过 KAOT_INSTALL_CHECKSUM_FILE 指向外部受控清单。

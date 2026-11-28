@@ -20,6 +20,8 @@ set -uo pipefail
 # 配置区
 # ----------------------------
 DOWNLOAD_DIR="./install_files"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+CHECKSUM_FILE="${KAOT_INSTALL_CHECKSUM_FILE:-$SCRIPT_DIR/../checksums.txt}"
 DOWNLOAD_URLS=(
   "http://www.colm.net/files/ragel/ragel-6.10.tar.gz"
   "https://archives.boost.io/release/1.87.0/source/boost_1_87_0.tar.gz"
@@ -91,6 +93,40 @@ done
 # ----------------------------
 file_exists_and_not_empty() {
   [ -f "$1" ] && [ -s "$1" ]
+}
+
+verify_checksum() {
+  local f="$1"
+  if [ ! -f "$f" ]; then
+    err "文件不存在: $f"
+    return 1
+  fi
+  if [ ! -f "$CHECKSUM_FILE" ]; then
+    if [ "${KAOT_INSTALL_ALLOW_UNVERIFIED:-0}" = "1" ]; then
+      log "WARNING: 未找到校验文件 $CHECKSUM_FILE，按 KAOT_INSTALL_ALLOW_UNVERIFIED=1 继续"
+      return 0
+    fi
+    err "未找到 SHA256 校验文件: $CHECKSUM_FILE"
+    return 1
+  fi
+  local name expected actual
+  name="$(basename "$f")"
+  expected=$(awk -v name="$name" '{n=$2; sub(/^\*/, "", n); if (n==name) {print $1; exit}}' "$CHECKSUM_FILE")
+  if [ -z "$expected" ]; then
+    if [ "${KAOT_INSTALL_ALLOW_UNVERIFIED:-0}" = "1" ]; then
+      log "WARNING: $name 无 SHA256 校验和，按 KAOT_INSTALL_ALLOW_UNVERIFIED=1 继续"
+      return 0
+    fi
+    err "$name 无 SHA256 校验和"
+    return 1
+  fi
+  actual=$(sha256sum "$f" | awk '{print $1}')
+  if [ "$actual" != "$expected" ]; then
+    err "$name SHA256 不匹配: expected=$expected actual=$actual"
+    return 1
+  fi
+  log "SHA256 校验通过: $name"
+  return 0
 }
 
 dir_exists() {
@@ -513,6 +549,14 @@ main() {
   download_dir_abs="$(pwd -P)"
   log "步骤1 完成：文件检查/下载。当前目录: $(pwd -P)"
   ensure_in_download_dir
+
+  # 1.1 校验安装包完整性（fail-closed；仅测试/应急可显式放行）
+  for fname in "${FILE_NAMES[@]}"; do
+    if file_exists_and_not_empty "$fname"; then
+      verify_checksum "$fname" || { cd "$ORIG_PWD" || true; exit 1; }
+    fi
+  done
+  log "步骤1.1 完成：SHA256 完整性校验。当前目录: $(pwd -P)"
 
   # 2. 依赖检查与安装（sh 兼容写法）
   deps_missing_arr=""

@@ -4,12 +4,45 @@ Common database config file utilities for feature classes.
 Provides parameter lookup and config file update logic for Kingbase, OpenGauss, and future database features.
 """
 import os
+import re
 import logging
 import shlex
+import shutil
+import tempfile
 
 from src.utils.common import run_cmd
 
 logger = logging.getLogger(__name__)
+
+# 数据库配置项键名只允许普通标识符，值中禁止换行/回车/NUL，防止注入任意配置行
+_SAFE_CONFIG_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
+_DENIED_CONFIG_KEYS = {
+    "include",
+    "include_dir",
+    "include_if_exists",
+    "hba_file",
+    "ident_file",
+    "local_preload_libraries",
+    "shared_preload_libraries",
+    "session_preload_libraries",
+}
+
+
+def _validate_config_entries(config_dict, keys_to_update):
+    """在写盘前校验待写入的键值，拒绝危险键与可造成换行注入的值。"""
+    for key in keys_to_update:
+        if not isinstance(key, str) or not _SAFE_CONFIG_KEY_RE.match(key):
+            raise ValueError(f"invalid config key: {key!r}")
+        if key.lower() in _DENIED_CONFIG_KEYS:
+            raise ValueError(f"config key is not allowed: {key}")
+        value = config_dict[key]
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch in text for ch in ("\n", "\r", "\x00")):
+            raise ValueError(
+                f"config value for {key} contains forbidden control characters"
+            )
 
 
 def find_gs_bin(bin_name="gs_ctl"):
@@ -119,6 +152,11 @@ def update_config_file(config_path, config_dict, non_config_keys=None):
     config_lines = get_config_file_lines(config_path)
     new_lines = config_lines[:]
     keys_to_update = {k for k in config_dict if k not in non_config_keys}
+    try:
+        _validate_config_entries(config_dict, keys_to_update)
+    except ValueError as e:
+        logger.error(f"Rejected config update for {config_path}: {e}")
+        return False
     comment_chars = ('#', ';')
     # 记录每个key最后一次出现的行号
     last_occurrence = {}
@@ -177,10 +215,38 @@ def update_config_file(config_path, config_dict, non_config_keys=None):
     # 删除被标记为None的行
     new_lines = [line for line in new_lines if line is not None]
 
+    tmp_path = None
     try:
-        with open(config_path, "w", encoding="utf-8") as f:
+        # 写临时文件后原子替换，避免进程中断/磁盘满时留下半截配置导致数据库无法启动
+        config_dir = os.path.dirname(os.path.abspath(config_path)) or "."
+        fd, tmp_path = tempfile.mkstemp(prefix=".kaot_cfg_", dir=config_dir, text=True)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.writelines(new_lines)
+            f.flush()
+            os.fsync(f.fileno())
+        
+        if os.path.exists(config_path):
+            # 保留原文件权限与属主，避免数据库属主/权限被临时文件覆盖
+            try:
+                st = os.stat(config_path)
+                os.chmod(tmp_path, st.st_mode)
+                os.chown(tmp_path, st.st_uid, st.st_gid)
+            except OSError as e:
+                logger.warning(f"Failed to preserve config file metadata: {e}")
+            try:
+                shutil.copy2(config_path, config_path + ".kaot.bak")
+            except OSError as e:
+                logger.warning(f"Failed to backup config file: {e}")
+        
+        os.replace(tmp_path, config_path)
+        tmp_path = None
         return True
     except Exception as e:
         logger.exception(f"Failed to update config file: {e}")
         return False
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass

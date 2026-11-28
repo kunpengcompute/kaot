@@ -35,7 +35,7 @@
             <span class="status-success">&#10003; {{ _('task_status.success') }}</span>
             {% elif task.status == 'failed' %}
             <span class="status-failed">&#10007; {{ _('task_status.failed') }}</span>
-            {% elif task.status == 'killed' %}
+            {% elif task.status in ['killed', 'interrupted'] %}
             <span class="status-killed">&#9888; {{ _('task_status.killed') }}</span>
             {% else %}
             <span>{{ task.status }}</span>
@@ -58,7 +58,7 @@
         <button class="btn-danger" onclick="killTask()">
             &#9888; {{ _('logs.kill_task') }}
         </button>
-        {% elif task.status in ['failed', 'error', 'killed'] %}
+        {% elif task.status in ['failed', 'error', 'killed', 'interrupted'] %}
         <button class="btn-primary" onclick="retryTask()">
             &#8634; {{ _('common.retry') }}
         </button>
@@ -126,20 +126,38 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 function loadFullLog() {
-    fetch(`/api/logs/${taskId}?pos=0`)
-    .then(r => r.json())
-    .then(data => {
-        const logOutput = document.getElementById('log-output');
-        if (data.content) {
-            logOutput.innerHTML = parseLogColors(data.content);
-        } else {
-            logOutput.textContent = t('js.no_log_content');
-        }
-        logPos = data.pos;
-    })
-    .catch(e => {
-        document.getElementById('log-output').textContent = t('js.log_load_failed', {error: e});
-    });
+    const logOutput = document.getElementById('log-output');
+    let first = true;
+    
+    function fetchChunk() {
+        const prevPos = logPos;
+        fetch(`/api/logs/${taskId}?pos=${logPos}`)
+        .then(r => r.json())
+        .then(data => {
+            if (data.content) {
+                const coloredContent = parseLogColors(data.content);
+                if (first) {
+                    logOutput.innerHTML = coloredContent;
+                    first = false;
+                } else {
+                    logOutput.insertAdjacentHTML('beforeend', coloredContent);
+                }
+                logPos = data.pos;
+                logOutput.scrollTop = logOutput.scrollHeight;
+            } else if (first && !data.truncated) {
+                logOutput.textContent = t('js.no_log_content');
+                first = false;
+            }
+            if (data.truncated && data.pos > prevPos) {
+                fetchChunk();
+            }
+        })
+        .catch(e => {
+            document.getElementById('log-output').textContent = t('js.log_load_failed', {error: e});
+        });
+    }
+    
+    fetchChunk();
 }
 
 function startLogPolling() {
@@ -147,35 +165,59 @@ function startLogPolling() {
 }
 
 function pollLogs() {
-    fetch(`/api/logs/${taskId}?pos=${logPos}`)
-    .then(r => r.json())
-    .then(data => {
-        if (data.content) {
-            const logOutput = document.getElementById('log-output');
-            const coloredContent = parseLogColors(data.content);
-            if (logPos === 0) {
-                logOutput.innerHTML = coloredContent;
-            } else {
-                logOutput.insertAdjacentHTML('beforeend', coloredContent);
+    let first = (logPos === 0);
+    let guard = 0;
+    let status = 'running';
+    let truncated = false;
+    
+    function fetchChunk() {
+        const prevPos = logPos;
+        fetch(`/api/logs/${taskId}?pos=${logPos}`)
+        .then(r => r.json())
+        .then(data => {
+            if (data.content) {
+                const logOutput = document.getElementById('log-output');
+                const coloredContent = parseLogColors(data.content);
+                if (first) {
+                    logOutput.innerHTML = coloredContent;
+                    first = false;
+                } else {
+                    logOutput.insertAdjacentHTML('beforeend', coloredContent);
+                }
+                logPos = data.pos;
+                logOutput.scrollTop = logOutput.scrollHeight;
             }
-            logPos = data.pos;
-            logOutput.scrollTop = logOutput.scrollHeight;
-        }
-        
-        document.getElementById('log-status').textContent = t('js.status_text', {status: data.status});
-        
-        if (data.status === 'running') {
-            logTimer = setTimeout(pollLogs, 500);
-        } else {
-            isRunning = false;
-            document.getElementById('log-status').textContent = t('js.status_text_done', {status: data.status});
-            showToast(t(data.status === 'success' ? 'js.task_succeeded' : 'js.task_failed'), data.status);
-        }
-    })
-    .catch(e => {
-        console.error(t('js.log_fetch_failed'), e);
-        logTimer = setTimeout(pollLogs, 1000);
-    });
+            status = data.status;
+            truncated = !!data.truncated;
+            guard += 1;
+            
+            if (truncated && data.pos > prevPos && guard < 8) {
+                fetchChunk();
+                return;
+            }
+            
+            document.getElementById('log-status').textContent = t('js.status_text', {status: status});
+            
+            if (status === 'running' || truncated) {
+                logTimer = setTimeout(pollLogs, truncated ? 50 : 500);
+            } else {
+                isRunning = false;
+                if (status === 'interrupted') {
+                    document.getElementById('log-status').textContent = '状态: interrupted (已中止)';
+                    showToast('任务已中止，回滚结果见日志', 'warning');
+                } else {
+                    document.getElementById('log-status').textContent = t('js.status_text_done', {status: status});
+                    showToast(t(status === 'success' ? 'js.task_succeeded' : 'js.task_failed'), status);
+                }
+            }
+        })
+        .catch(e => {
+            console.error(t('js.log_fetch_failed'), e);
+            logTimer = setTimeout(pollLogs, 1000);
+        });
+    }
+    
+    fetchChunk();
 }
 
 function refreshLogs() {

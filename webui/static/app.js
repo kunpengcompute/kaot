@@ -44,14 +44,19 @@ function parseANSI(text) {
         '94': '#339af0', '95': '#cc5de8', '96': '#22d3ee', '97': '#f8f9fa',
         '1': 'bold'
     };
-    
-    let result = text;
+
     const ansiRegex = /\x1b\u005b(\d+(?:;\d+)*)m/g;
-    
-    result = result.replace(ansiRegex, (match, codes) => {
-        const codeList = codes.split(';');
+    let result = '';
+    let lastIndex = 0;
+    let openSpans = 0;
+    let match;
+
+    // 先对非 ANSI 文本片段做 HTML 转义，仅插入受控的 span，避免日志内容注入 HTML
+    while ((match = ansiRegex.exec(text)) !== null) {
+        result += escapeHtml(text.slice(lastIndex, match.index));
+
+        const codeList = match[1].split(';');
         let style = '';
-        
         for (const code of codeList) {
             if (ansiColors[code]) {
                 if (code === '1') {
@@ -61,19 +66,28 @@ function parseANSI(text) {
                 }
             }
         }
-        
-        return style ? `<span style="${style}">` : '</span>';
-    });
-    
+
+        if (style) {
+            result += `<span style="${style}">`;
+            openSpans += 1;
+        } else {
+            result += '</span>';
+            if (openSpans > 0) {
+                openSpans -= 1;
+            }
+        }
+        lastIndex = ansiRegex.lastIndex;
+    }
+
+    result += escapeHtml(text.slice(lastIndex));
+    while (openSpans > 0) {
+        result += '</span>';
+        openSpans -= 1;
+    }
     return result;
 }
 
 function parseLogColors(text) {
-    let result = text;
-    
-    result = parseANSI(result);
-    
-    const lines = result.split('\n');
     const colorRules = [
         { class: 'log-success', keywords: ['SUCCESS', '成功', '完成', 'installed', 'done', '✔', '✓', 'OK', 'ok', 'ENABLE', 'enable', '启用'] },
         { class: 'log-error', keywords: ['ERROR', 'FAILED', '失败', '错误', 'fatal', 'Fatal', '✗', '✖', 'ERR', 'DISABLE', 'disable'] },
@@ -81,23 +95,18 @@ function parseLogColors(text) {
         { class: 'log-info', keywords: ['INFO', '===', '---', '开始', '结束', 'Starting', 'Finished', 'TASK', 'PLAY', '执行', '生成'] },
         { class: 'log-command', keywords: ['Command:', '$ ', 'bash', 'python', 'kaot.py', 'EXECUTING', 'Running'] },
     ];
-    
-    return lines.map(line => {
-        if (line.includes('<span')) {
-            return line;
-        }
-        
-        const escapedLine = escapeHtml(line);
-        
+
+    // parseANSI 已保证输出为安全 HTML，此处只按关键字外包颜色 class，不再放行原始内容
+    return parseANSI(text).split('\n').map(line => {
+        const upperLine = line.toUpperCase();
         for (const rule of colorRules) {
             for (const keyword of rule.keywords) {
-                if (line.toUpperCase().includes(keyword.toUpperCase())) {
-                    return `<span class="${rule.class}">${escapedLine}</span>`;
+                if (upperLine.includes(keyword.toUpperCase())) {
+                    return `<span class="${rule.class}">${line}</span>`;
                 }
             }
         }
-        
-        return escapedLine;
+        return line;
     }).join('\n');
 }
 
@@ -150,20 +159,32 @@ class LogPoller {
         if (this.stopped) return;
         
         try {
-            const response = await fetch(`/api/logs/${this.taskId}?pos=${this.pos}`);
-            const data = await response.json();
+            let status = 'running';
+            let truncated = false;
+            let guard = 0;
             
-            if (data.content) {
-                const coloredContent = parseLogColors(data.content);
-                this.logElement.innerHTML += coloredContent;
-                this.pos = data.pos;
-                this.logElement.scrollTop = this.logElement.scrollHeight;
-            }
+            // 单次轮询最多连续拉取 8 个分片，剩余分片留到下一次轮询继续，避免长时间占用
+            do {
+                const response = await fetch(`/api/logs/${this.taskId}?pos=${this.pos}`);
+                const data = await response.json();
+                
+                if (data.content) {
+                    const coloredContent = parseLogColors(data.content);
+                    this.logElement.insertAdjacentHTML('beforeend', coloredContent);
+                    this.pos = data.pos;
+                    this.logElement.scrollTop = this.logElement.scrollHeight;
+                }
+                
+                status = data.status;
+                truncated = !!data.truncated;
+                guard += 1;
+            } while (!this.stopped && truncated && guard < 8);
             
-            if (data.status === 'running') {
-                this.timer = setTimeout(() => this.poll(), 500);
+            if (this.stopped) return;
+            if (status === 'running' || truncated) {
+                this.timer = setTimeout(() => this.poll(), truncated ? 50 : 500);
             } else {
-                this.onComplete(data.status);
+                this.onComplete(status);
             }
         } catch (error) {
             console.error(t('js.log_fetch_failed'), error);
@@ -175,7 +196,7 @@ class LogPoller {
         if (this.statusElement) {
             this.statusElement.textContent = status === 'success'
                 ? t('js.status_success') + ' ✓'
-                : t('js.status_failed') + ' ✗';
+                : (status === 'interrupted' ? '已中止（回滚）' : t('js.status_failed') + ' ✗');
             this.statusElement.className = `status-${status}`;
         }
         showToast(t(status === 'success' ? 'js.task_succeeded' : 'js.task_failed'), status);

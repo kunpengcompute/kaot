@@ -47,7 +47,7 @@
                     <span class="status-success">&#10003; {{ _('task_status.success') }}</span>
                     {% elif task.status == 'failed' %}
                     <span class="status-failed">&#10007; {{ _('task_status.failed') }}</span>
-                    {% elif task.status == 'killed' %}
+                    {% elif task.status in ['killed', 'interrupted'] %}
                     <span class="status-killed">&#9888; {{ _('task_status.killed') }}</span>
                     {% elif task.status == 'error' %}
                     <span class="status-error">&#10007; {{ _('task_status.error') }}</span>
@@ -71,7 +71,7 @@
                     <button class="btn-small btn-danger" onclick="killTask('{{ task.task_id }}')">
                         {{ _('tasks.kill') }}
                     </button>
-                    {% elif task.status in ['failed', 'error', 'killed'] %}
+                    {% elif task.status in ['failed', 'error', 'killed', 'interrupted'] %}
                     <button class="btn-small btn-primary" onclick="retryTask('{{ task.task_id }}')">
                         {{ _('common.retry') }}
                     </button>

@@ -20,6 +20,7 @@ from src.feature_manager.feature import register_feature
 from src.feature_manager.feature.base import BaseFeature
 from src.utils.log import get_logger
 from src.utils.common import run_cmd
+from src.utils import file_edit
 
 logger = get_logger(__name__)
 
@@ -82,6 +83,8 @@ class HugePageDisableFeature(BaseFeature):
             )
 
         SERVICE_PATH = "/etc/systemd/system/kaot.service"
+        exec_enabled_line = f'/bin/bash -c "echo {enabled} > {enabled_path}"'
+        exec_defrag_line = f'/bin/bash -c "echo {defrag} > {defrag_path}"'
         if not os.path.exists(SERVICE_PATH):
             import textwrap
             template = textwrap.dedent(
@@ -92,52 +95,50 @@ class HugePageDisableFeature(BaseFeature):
 
             [Service]
             Type=oneshot
-            ExecStart=/bin/bash -c "echo {enabled} > {enabled_path}"
-            ExecStart=/bin/bash -c "echo {defrag} > {defrag_path}"
+            ExecStart={exec_enabled_line}
+            ExecStart={exec_defrag_line}
 
             [Install]
             WantedBy=multi-user.target
             """)
             logger.info(f"{SERVICE_PATH} does not exist. Creating with default content.")
-            with open(SERVICE_PATH, "w", encoding="utf-8") as f:
-                f.write(template)
+            with file_edit.file_lock("kaot.service"):
+                file_edit.atomic_write(SERVICE_PATH, template)
         else:
-            import subprocess
             logger.info(f"{SERVICE_PATH} exists. Modifying as needed.")
-            exec_enabled_line = f'/bin/bash -c "echo {enabled} > {enabled_path}"'
-            exec_defrag_line  = f'/bin/bash -c "echo {defrag} > {defrag_path}"'
-            def line_exists(pattern: str) -> bool:
-                result = subprocess.run(
-                    ["grep", "-qE", pattern, SERVICE_PATH],
-                    capture_output=True,
-                    timeout=30
-                )
-                return result.returncode == 0
 
-            def sed_replace(pattern: str, replacement: str):
-                run_cmd(["sed", "-i", f"s|{pattern}|{replacement}|", SERVICE_PATH])
+            def _update_service(content):
+                lines = content.splitlines()
+                result = []
+                enabled_done = False
+                defrag_done = False
+                for line in lines:
+                    if "ExecStart=" in line and enabled_path in line:
+                        result.append(f"ExecStart={exec_enabled_line}")
+                        enabled_done = True
+                    elif "ExecStart=" in line and defrag_path in line:
+                        result.append(f"ExecStart={exec_defrag_line}")
+                        defrag_done = True
+                    else:
+                        result.append(line)
+                additions = []
+                if not enabled_done:
+                    additions.append(f"ExecStart={exec_enabled_line}")
+                if not defrag_done:
+                    additions.append(f"ExecStart={exec_defrag_line}")
+                if additions:
+                    insert_at = None
+                    for idx, line in enumerate(result):
+                        if line.strip() == "[Service]":
+                            insert_at = idx + 1
+                            break
+                    if insert_at is None:
+                        result.extend(additions)
+                    else:
+                        result[insert_at:insert_at] = additions
+                return "\n".join(result) + "\n"
 
-            def sed_append_to_service(line: str):
-                run_cmd(["sed", "-i", f"/\\[Service\\]/a\\{line}", SERVICE_PATH])
-
-            enabled_pattern = f"ExecStart.*{re.escape(enabled_path)}"
-            if line_exists(enabled_pattern):
-                sed_replace(
-                    f"ExecStart.*{enabled_path}.*",
-                    f"ExecStart={exec_enabled_line}"
-                )
-            else:
-                sed_append_to_service(f"ExecStart={exec_enabled_line}")
-
-            defrag_pattern = f"ExecStart.*{re.escape(defrag_path)}"
-            if line_exists(defrag_pattern):
-                sed_replace(
-                    f"ExecStart.*{defrag_path}.*",
-                    f"ExecStart={exec_defrag_line}"
-                )
-            else:
-                sed_append_to_service(f"ExecStart={exec_defrag_line}")
-
+            file_edit.safe_update(SERVICE_PATH, _update_service, lock_name="kaot.service")
             logger.info(f"{SERVICE_PATH} updated successfully.")
         run_cmd(["systemctl", "daemon-reload"])
         run_cmd(["systemctl", "enable", "kaot"])

@@ -19,6 +19,7 @@ from src.feature_manager.feature import register_feature
 from src.feature_manager.feature.base import BaseFeature
 from src.utils.log import get_logger
 from src.utils.common import run_cmd
+from src.utils import file_edit
 
 
 logger = get_logger(__name__)
@@ -60,11 +61,9 @@ class OvercommitDisableFeature(BaseFeature):
                 f"合法值仅支持：{valid_memory_values} "
             )
 
-        try:
-            # 检查是否已存在配置
-            check_cmd = ["grep", "-q", "^vm.zone_reclaim_mode", "/etc/sysctl.conf"]
-            run_cmd(check_cmd)
-            run_cmd(["sed", "-i", f"s/^vm.zone_reclaim_mode=.*/vm.zone_reclaim_mode={zone_reclaim_mode}/", "/etc/sysctl.conf"])
-        except RuntimeError:
-            run_cmd(f"echo vm.zone_reclaim_mode={zone_reclaim_mode} >> /etc/sysctl.conf",is_str=True)
+        file_edit.safe_update(
+            "/etc/sysctl.conf",
+            lambda content: file_edit.upsert_kv(content, "vm.zone_reclaim_mode", zone_reclaim_mode),
+            lock_name="sysctl.conf",
+        )
         run_cmd(["sysctl", "-p"])
