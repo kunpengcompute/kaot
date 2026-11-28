@@ -18,6 +18,7 @@ import subprocess
 from src.feature_manager.feature import register_feature
 from src.feature_manager.feature.base import BaseFeature
 from src.utils.log import get_logger
+from src.utils import file_edit
 
 logger = get_logger(__name__)
 
@@ -72,44 +73,17 @@ class UpdateSchedRtRuntime(BaseFeature):
             }
 
         sysctl_conf_path = "/etc/sysctl.conf"
-        
-        # 读取现有文件内容，如果文件不存在则初始化为空列表
         try:
-            with open(sysctl_conf_path, "r", encoding="utf-8") as f:
-                lines = f.readlines()
-        except FileNotFoundError:
-            # 文件不存在，创建空列表
-            lines = []
-            logger.info(f"{sysctl_conf_path} does not exist, will create a new file.")
-        except Exception as e:
-            logger.error(f"Failed to read {sysctl_conf_path}: {e}")
-            return {
-                "status": "error",
-                "message": f"Failed to read {sysctl_conf_path}: {str(e)}"
-            }
-
-        # 查找 kernel.sched_rt_runtime_us 行
-        param_exists = False
-        updated_lines = []
-        param_line = f"kernel.sched_rt_runtime_us = {value}"
-
-        for line in lines:
-            if line.strip().startswith("kernel.sched_rt_runtime_us"):
-                # 替换这一行
-                updated_lines.append(param_line + "\n")
-                param_exists = True
-            else:
-                updated_lines.append(line)
-
-        # 如果参数不存在，则追加到文件末尾
-        if not param_exists:
-            updated_lines.append(param_line + "\n")
-
-        # 写入更新后的内容
-        try:
-            with open(sysctl_conf_path, "w", encoding="utf-8") as f:
-                f.writelines(updated_lines)
-            logger.info(f"Successfully updated {sysctl_conf_path} with {param_line}")
+            file_edit.safe_update(
+                sysctl_conf_path,
+                lambda content: file_edit.upsert_kv(
+                    content, "kernel.sched_rt_runtime_us", value
+                ),
+                lock_name="sysctl.conf",
+            )
+            logger.info(
+                f"Successfully updated {sysctl_conf_path} with kernel.sched_rt_runtime_us = {value}"
+            )
         except Exception as e:
             logger.error(f"Failed to write to {sysctl_conf_path}: {e}")
             return {
