@@ -14,12 +14,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ===========================================================================
+import os
 import re
 import subprocess
 import platform
 from src.feature_manager.feature import register_feature
 from src.feature_manager.feature.base import BaseFeature
 from src.utils.log import get_logger
+from src.utils import file_edit
 
 logger = get_logger(__name__)
 
@@ -64,37 +66,15 @@ class EnableCPUPerformanceMode(BaseFeature):
         """
         修改 /etc/default/grub 文件中的 GRUB_CMDLINE_LINUX 行
         """
-        with open(grub_file, "r") as f:
-            lines = f.readlines()
-
-        new_lines = []
-        pattern = re.compile(r'^(GRUB_CMDLINE_LINUX\s*=\s*")(.*)(")$')
-
-        for line in lines:
-            match = pattern.match(line)
-            if match:
-                prefix, content, suffix = match.groups()
-
-                # 删除已有的 性能模式 参数，避免重复
-                content = re.sub(r"cpufreq.default_governor=\S+", "", content)
-
-                # 拼接新的参数
-                extra = f"cpufreq.default_governor={cpufreq_default_governor}"
-                # 去掉多余空格再拼接
-                content = content.strip()
-                if content:
-                    content = f"{content} {extra}"
-                else:
-                    content = extra
-
-                line = f"{prefix}{content}{suffix}\n"
-
-            new_lines.append(line)
-
-        # 写回文件
-        with open(grub_file, "w") as f:
-            f.writelines(new_lines)
-
+        if not os.path.exists(grub_file):
+            raise RuntimeError(f"{grub_file} not found")
+        file_edit.safe_update(
+            grub_file,
+            lambda content: file_edit.update_grub_cmdline(
+                content, {"cpufreq.default_governor": cpufreq_default_governor}
+            ),
+            lock_name="grub",
+        )
         logger.warning(
             "GRUB_CMDLINE_LINUX has been updated. The changes will take effect after reboot."
         )

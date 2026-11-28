@@ -20,6 +20,7 @@ import re
 from src.feature_manager.feature import register_feature
 from src.feature_manager.feature.base import BaseFeature
 from src.utils.log import get_logger
+from src.utils import file_edit
 
 logger = get_logger(__name__)
 
@@ -101,41 +102,20 @@ class ConfigCoreIsolation(BaseFeature):
         """
         Modify the GRUB_CMDLINE_LINUX line in /etc/default/grub
         """
-        with open(grub_file, "r") as f:
-            lines = f.readlines()
-
-        new_lines = []
-        pattern = re.compile(r'^(GRUB_CMDLINE_LINUX\s*=\s*")(.*)(")$')
-
-        for line in lines:
-            match = pattern.match(line)
-            if match:
-                prefix, content, suffix = match.groups()
-
-                # Remove existing core isolation parameters to avoid duplication
-                content = re.sub(r"isolcpus=\S+", "", content)
-                content = re.sub(r"nohz_full=\S+", "", content)
-                content = re.sub(r"rcu_nocbs=\S+", "", content)
-
-                # Append new parameters
-                extra = (
-                    f"isolcpus={isolcpus} nohz_full={nohz_full} rcu_nocbs={rcu_nocbs}"
-                )
-                # Clean up extra spaces before appending
-                content = content.strip()
-                if content:
-                    content = f"{content} {extra}"
-                else:
-                    content = extra
-
-                line = f"{prefix}{content}{suffix}\n"
-
-            new_lines.append(line)
-
-        # Write back to file
-        with open(grub_file, "w") as f:
-            f.writelines(new_lines)
-
+        if not os.path.exists(grub_file):
+            raise RuntimeError(f"{grub_file} not found")
+        file_edit.safe_update(
+            grub_file,
+            lambda content: file_edit.update_grub_cmdline(
+                content,
+                {
+                    "isolcpus": isolcpus,
+                    "nohz_full": nohz_full,
+                    "rcu_nocbs": rcu_nocbs,
+                },
+            ),
+            lock_name="grub",
+        )
         logger.warning(
             "GRUB_CMDLINE_LINUX has been updated. Changes will take effect after reboot."
         )
