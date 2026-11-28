@@ -4,6 +4,7 @@ Common database config file utilities for feature classes.
 Provides parameter lookup and config file update logic for Kingbase, OpenGauss, and future database features.
 """
 import os
+import re
 import logging
 import shlex
 import shutil
@@ -12,6 +13,36 @@ import tempfile
 from src.utils.common import run_cmd
 
 logger = logging.getLogger(__name__)
+
+# 数据库配置项键名只允许普通标识符，值中禁止换行/回车/NUL，防止注入任意配置行
+_SAFE_CONFIG_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
+_DENIED_CONFIG_KEYS = {
+    "include",
+    "include_dir",
+    "include_if_exists",
+    "hba_file",
+    "ident_file",
+    "local_preload_libraries",
+    "shared_preload_libraries",
+    "session_preload_libraries",
+}
+
+
+def _validate_config_entries(config_dict, keys_to_update):
+    """在写盘前校验待写入的键值，拒绝危险键与可造成换行注入的值。"""
+    for key in keys_to_update:
+        if not isinstance(key, str) or not _SAFE_CONFIG_KEY_RE.match(key):
+            raise ValueError(f"invalid config key: {key!r}")
+        if key.lower() in _DENIED_CONFIG_KEYS:
+            raise ValueError(f"config key is not allowed: {key}")
+        value = config_dict[key]
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch in text for ch in ("\n", "\r", "\x00")):
+            raise ValueError(
+                f"config value for {key} contains forbidden control characters"
+            )
 
 
 def find_gs_bin(bin_name="gs_ctl"):
@@ -121,6 +152,11 @@ def update_config_file(config_path, config_dict, non_config_keys=None):
     config_lines = get_config_file_lines(config_path)
     new_lines = config_lines[:]
     keys_to_update = {k for k in config_dict if k not in non_config_keys}
+    try:
+        _validate_config_entries(config_dict, keys_to_update)
+    except ValueError as e:
+        logger.error(f"Rejected config update for {config_path}: {e}")
+        return False
     comment_chars = ('#', ';')
     # 记录每个key最后一次出现的行号
     last_occurrence = {}
