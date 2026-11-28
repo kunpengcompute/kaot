@@ -16,8 +16,10 @@
 # ===========================================================================
 import os
 import re
+import signal
 import subprocess
 import platform
+from typing import Optional
 from src.feature_manager.feature import register_feature
 from src.feature_manager.feature.base import BaseFeature
 from src.utils.log import get_logger
@@ -50,6 +52,7 @@ class EnableCPUPerformanceMode(BaseFeature):
                 for part in cmdline_value.split():
                     if "=" in part:
                         k, v = part.split("=", 1)
+                        k = k.replace(".", "_")
                         if k in config_keys:
                             self.__dict__[k] = v
             else:
@@ -60,7 +63,7 @@ class EnableCPUPerformanceMode(BaseFeature):
 
     def _update_grub(
         self,
-        cpufreq_default_governor: str,
+        cpufreq_default_governor: Optional[str],
         grub_file="/etc/default/grub",
     ):
         """
@@ -79,13 +82,53 @@ class EnableCPUPerformanceMode(BaseFeature):
             "GRUB_CMDLINE_LINUX has been updated. The changes will take effect after reboot."
         )
 
+    def _run_grub2_mkconfig(self):
+        """
+        重新生成 /boot/grub2/grub.cfg，保证其与 /etc/default/grub 一致
+        """
+        commands = [
+            ["grub2-mkconfig", "-o", "/boot/grub2/grub.cfg"],
+        ]
+
+        timeout = 120
+        for cmd in commands:
+            logger.info(f"Executing: {cmd}")
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                start_new_session=True,
+            )
+            try:
+                out, err = proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except Exception as kill_err:
+                    logger.warning(f"Failed to kill process group of command {cmd}: {kill_err}")
+                try:
+                    proc.communicate(timeout=5)
+                except Exception as reap_err:
+                    logger.warning(f"Failed to reap process of command {cmd} after kill: {reap_err}")
+                raise
+            if proc.returncode != 0:
+                raise subprocess.CalledProcessError(proc.returncode, cmd, out, err)
+            if out.strip():
+                logger.info(f"Command {cmd} output: {out.strip()}")
+
     def _apply_config_impl(self):
         """
         根据配置文件执行启用高性能模式的操作
         """
         cpufreq_default_governor = self.cpufreq_default_governor
+        if cpufreq_default_governor == "NA":
+            logger.info("cpufreq.default_governor not set; removing it from grub and regenerating grub config.")
+            self._update_grub(cpufreq_default_governor=None)
+            self._run_grub2_mkconfig()
+            return {"status": "success", "message": "cpufreq.default_governor not set, grub config regenerated"}
         # 硬编码支持的CPU调速器
-        valid_values = ["performance", "powersave", "userspace", "ondemand", "conservative", "schedutil"]
+        valid_values = ["performance", "powersave", "userspace", "ondemand", "conservative"]
         kernel_version = platform.release()
         match = re.match(r'^(\d+)\.(\d+)', kernel_version)
 
@@ -103,19 +146,4 @@ class EnableCPUPerformanceMode(BaseFeature):
 
         self._update_grub(cpufreq_default_governor=cpufreq_default_governor)
 
-        commands = [
-            ["grub2-mkconfig","-o","/boot/grub2/grub.cfg"],
-        ]
-
-        timeout = 10
-        for cmd in commands:
-            logger.info(f"Executing: {cmd}")
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=True,
-            )
-            if result.stdout.strip():
-                logger.info(f"Command {cmd} output: {result.stdout.strip()}")
+        self._run_grub2_mkconfig()
