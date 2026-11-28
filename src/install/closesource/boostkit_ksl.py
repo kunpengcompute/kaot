@@ -17,6 +17,7 @@
 import os
 import subprocess
 from src.utils.log import get_logger
+from src.utils.integrity import IntegrityError, verify_file
 
 logger = get_logger(__name__)
 
@@ -28,6 +29,11 @@ def install_boostkit_ksl(install_dir):
         logger.error(f"Installation package {os.path.abspath(package_path)} does not exist.")
         return
     logger.info(f"KSL package path: {os.path.abspath(package_path)}")
+    try:
+        verify_file(package_path)
+    except IntegrityError as e:
+        logger.error(f"Integrity verification failed for {package_path}: {e}")
+        return
     try:
         subprocess.run(["unzip", "-o", zipfile], check=True, cwd=install_dir)
     except subprocess.CalledProcessError as e:

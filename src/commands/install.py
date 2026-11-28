@@ -18,6 +18,7 @@ import datetime
 import os
 import subprocess
 from src.utils.log import get_logger, init_logger, LOG_LEVEL
+from src.utils.integrity import IntegrityError, verify_file
 from src.install.closesource.boostkit_ksl import install_boostkit_ksl
 from src.install.closesource.bisheng_jdk_fusion import install_bisheng_jdk_fusion
 
@@ -89,6 +90,11 @@ def run(args):
                     subprocess.run(["wget", "-O", dest_path, url], check=True)
                 except subprocess.CalledProcessError as e:
                     logger.error(f"Failed to download {name}: {e}")
+                    return
+                try:
+                    verify_file(dest_path)
+                except IntegrityError as e:
+                    logger.error(f"Integrity verification failed for {dest_path}: {e}")
                     return
             elif name in manual_download_url_mapping:
                 url = manual_download_url_mapping[name]
