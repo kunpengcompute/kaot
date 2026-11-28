@@ -14,7 +14,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ===========================================================================
+import os
 import re
+import signal
 import subprocess
 import platform
 from src.feature_manager.feature import register_feature
@@ -48,6 +50,7 @@ class EnableCPUPerformanceMode(BaseFeature):
                 for part in cmdline_value.split():
                     if "=" in part:
                         k, v = part.split("=", 1)
+                        k = k.replace(".", "_")
                         if k in config_keys:
                             self.__dict__[k] = v
             else:
@@ -77,17 +80,16 @@ class EnableCPUPerformanceMode(BaseFeature):
 
                 # 删除已有的 性能模式 参数，避免重复
                 content = re.sub(r"cpufreq.default_governor=\S+", "", content)
-
-                # 拼接新的参数
-                extra = f"cpufreq.default_governor={cpufreq_default_governor}"
-                # 去掉多余空格再拼接
                 content = content.strip()
-                if content:
-                    content = f"{content} {extra}"
+                if cpufreq_default_governor is None:
+                    line = f"{prefix}{content}{suffix}\n"
                 else:
-                    content = extra
-
-                line = f"{prefix}{content}{suffix}\n"
+                    extra = f"cpufreq.default_governor={cpufreq_default_governor}"
+                    if content:
+                        content = f"{content} {extra}"
+                    else:
+                        content = extra
+                    line = f"{prefix}{content}{suffix}\n"
 
             new_lines.append(line)
 
@@ -104,14 +106,18 @@ class EnableCPUPerformanceMode(BaseFeature):
         根据配置文件执行启用高性能模式的操作
         """
         cpufreq_default_governor = self.cpufreq_default_governor
+        if cpufreq_default_governor == "NA":
+            self._update_grub(cpufreq_default_governor=None)
+            logger.info("cpufreq.default_governor was not set; skipping grub regeneration (nothing to roll back).")
+            return {"status": "success", "message": "cpufreq.default_governor not set, skipped"}
         # 硬编码支持的CPU调速器
-        valid_values = ["performance", "powersave", "userspace", "ondemand", "conservative", "schedutil"]
+        valid_values = ["performance", "powersave", "userspace", "ondemand", "conservative"]
         kernel_version = platform.release()
         match = re.match(r'^(\d+)\.(\d+)', kernel_version)
 
         if match:
             major, minor = int(match.group(1)), int(match.group(2))
-            if (major > 4) or (major == 4 and minor >= 7):
+            if ((major > 4) or (major == 4 and minor >= 7)) and "schedutil" not in valid_values:
                 valid_values.append("schedutil")
 
         if cpufreq_default_governor not in valid_values:
@@ -127,15 +133,26 @@ class EnableCPUPerformanceMode(BaseFeature):
             ["grub2-mkconfig","-o","/boot/grub2/grub.cfg"],
         ]
 
-        timeout = 10
+        timeout = 120
         for cmd in commands:
             logger.info(f"Executing: {cmd}")
-            result = subprocess.run(
+            proc = subprocess.Popen(
                 cmd,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                timeout=timeout,
-                check=True,
+                start_new_session=True,
             )
-            if result.stdout.strip():
-                logger.info(f"Command {cmd} output: {result.stdout.strip()}")
+            try:
+                out, err = proc.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except Exception:
+                    pass
+                proc.communicate()
+                raise
+            if proc.returncode != 0:
+                raise subprocess.CalledProcessError(proc.returncode, cmd, out, err)
+            if out.strip():
+                logger.info(f"Command {cmd} output: {out.strip()}")

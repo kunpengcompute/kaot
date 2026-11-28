@@ -28,7 +28,9 @@ from src.commands.generate import (
 from src.feature_manager.execute_yaml import run_execute
 from src.feature_manager.feature import FEATURE_DESCRIPTION
 from src.utils.common import validate_yaml_name, validate_yaml_path_exist
-from src.utils.log import init_logger, LOG_LEVEL
+from src.utils.log import init_logger, get_logger, LOG_LEVEL
+
+logger = get_logger(__name__)
 
 
 def register(subparsers):
