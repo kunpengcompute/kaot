@@ -5,6 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}KAOT{% endblock %}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <script>
+    (function () {
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        const token = meta ? meta.content : '';
+        if (!token || !window.fetch) return;
+        const originalFetch = window.fetch.bind(window);
+        window.fetch = function (url, options) {
+            options = options || {};
+            const headers = new Headers(options.headers || {});
+            if (!headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', token);
+            options.headers = headers;
+            return originalFetch(url, options);
+        };
+    })();
+    </script>
     {% block head %}{% endblock %}
 </head>
 <body>
@@ -36,6 +52,11 @@
                    {% if code == current_locale %}aria-current="true"{% endif %}>{{ language.label }}</a>
                 {% endfor %}
             </div>
+            {% if is_authenticated %}
+            <a href="{{ url_for('logout') }}" class="nav-link">
+                <span class="icon">&#128682;</span> 退出
+            </a>
+            {% endif %}
         </div>
     </nav>
     

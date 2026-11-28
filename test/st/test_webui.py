@@ -7,9 +7,11 @@ WebUI Tests - 测试KAOT WebUI的语法和功能
 import os
 import sys
 import json
+import hashlib
 import yaml
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Dict, List
 
@@ -332,13 +334,21 @@ class TestFlaskRoutes:
     
     @pytest.fixture
     def client(self) -> None:
-        """获取Flask测试客户端"""
+        """获取已登录的Flask测试客户端"""
         sys.path.insert(0, str(WEBUI_DIR))
         
         try:
-            from app import app as flask_app
+            import app as appmod
+            from rate_limit import RateLimiter
+            appmod.app.config['AUTH_TOKEN_HASH'] = hashlib.sha256(b'test-token').hexdigest()
+            appmod.login_limiter = RateLimiter(
+                max_requests=100000, window_seconds=1, daily_quota=100000
+            )
+            flask_app = appmod.app
             flask_app.testing = True
             client = flask_app.test_client()
+            resp = client.post('/login', data={'token': 'test-token'})
+            assert resp.status_code in (302, 303), resp.status_code
             yield client
         except Exception as e:
             pytest.skip(f"无法加载Flask应用: {e}")
@@ -359,7 +369,6 @@ class TestFlaskRoutes:
     def test_tasks_route_with_running_task(self, client) -> None:
         """测试存在执行中任务时任务列表路由正常返回，并显示已运行时长"""
         import re
-        import time
         from app import runner
 
         task_id = f"test_running_task_{int(time.time())}"
@@ -426,11 +435,30 @@ class TestFlaskRoutes:
         assert isinstance(data, list)
     
     def test_api_health(self, client) -> None:
-        """测试API: 健康检查"""
+        """测试API: 健康检查（公开）"""
         response = client.get("/api/health")
         assert response.status_code == 200
         data = json.loads(response.data)
         assert data.get("status") == "ok"
+
+    def test_api_requires_auth(self, client) -> None:
+        """未登录访问 API 返回 401，页面跳转登录"""
+        sys.path.insert(0, str(WEBUI_DIR))
+        try:
+            import app as appmod
+            raw = appmod.app.test_client()
+            assert raw.get('/api/tasks').status_code == 401
+            assert raw.get('/api/tasks').get_json().get('error')
+            assert raw.get('/').status_code in (301, 302)
+            assert '/login' in raw.get('/').headers.get('Location', '')
+        finally:
+            sys.path.pop(0)
+
+    def test_csrf_required(self, client) -> None:
+        """已登录但缺少 CSRF Token 的写请求返回 403"""
+        response = client.post('/api/execute', json={'target_file': 'x.yaml'})
+        assert response.status_code == 403
+        assert response.get_json().get('error')
     
     def test_api_config_files(self, client) -> None:
         """测试API: 获取配置文件列表"""
@@ -622,7 +650,6 @@ class TestKAOTRunner:
     
     def test_task_status_persistence(self, runner) -> None:
         """测试任务状态持久化"""
-        import time
         
         task_id = f"test_task_{int(time.time())}"
         
@@ -657,6 +684,78 @@ class TestKAOTRunner:
         # 清理测试文件
         status_file.unlink()
 
+
+    def test_get_task_info_returns_copy(self, runner) -> None:
+        """get_task_info 返回深拷贝，外部修改不影响注册表"""
+        task_id = "copy_task"
+        with runner._lock:
+            runner.running_tasks[task_id] = {
+                "task_id": task_id,
+                "status": "running",
+                "params": {"features": ["a"]},
+                "start_time": time.time(),
+                "pid": None,
+            }
+        info = runner.get_task_info(task_id)
+        assert info["status"] == "running"
+        info["status"] = "changed"
+        info["params"]["features"].append("b")
+        fresh = runner.get_task_info(task_id)
+        assert fresh["status"] == "running"
+        assert fresh["params"]["features"] == ["a"]
+        with runner._lock:
+            runner.running_tasks.pop(task_id, None)
+
+    def test_kill_completed_task_conflict(self, runner) -> None:
+        """已完成任务调用中止应返回冲突且不改判状态"""
+        task_id = "done_task"
+        with runner._lock:
+            runner.running_tasks[task_id] = {
+                "task_id": task_id,
+                "type": "execute",
+                "status": "success",
+                "params": {},
+                "start_time": time.time(),
+                "end_time": time.time(),
+                "pid": 999999,
+            }
+        result = runner.kill_task(task_id)
+        assert result.get("success") is False
+        assert result.get("conflict") is True
+        assert runner.get_task_info(task_id)["status"] == "success"
+        with runner._lock:
+            runner.running_tasks.pop(task_id, None)
+
+    def test_retry_success_rejected(self, runner) -> None:
+        """已成功任务不允许重试"""
+        task_id = "retry_success_task"
+        with runner._lock:
+            runner.running_tasks[task_id] = {
+                "task_id": task_id,
+                "type": "execute",
+                "status": "success",
+                "params": {},
+                "start_time": time.time(),
+                "end_time": time.time(),
+            }
+        result = runner.retry_task(task_id)
+        assert result.get("success") is False
+        assert result.get("conflict") is True
+        with runner._lock:
+            runner.running_tasks.pop(task_id, None)
+
+    def test_save_task_status_atomic(self, runner) -> None:
+        """状态文件应为完整 JSON，且不残留临时文件"""
+        task_id = "atomic_status_task"
+        runner._save_task_status(
+            task_id, {"task_id": task_id, "status": "success", "params": {}}
+        )
+        status_file = Path(runner.logs_dir) / f"{task_id}.status.json"
+        assert status_file.exists()
+        data = json.loads(status_file.read_text(encoding="utf-8"))
+        assert data["status"] == "success"
+        assert not list(Path(runner.logs_dir).glob(f".{task_id}.*.tmp"))
+        status_file.unlink()
 
 class TestStaticFiles:
     """静态文件测试"""

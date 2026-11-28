@@ -11,7 +11,7 @@ CYAN='\033[0;36m'
 NC='\033[0m'
 
 PORT=${1:-8080}
-HOST="0.0.0.0"
+HOST="${KAOT_WEBUI_HOST:-127.0.0.1}"
 
 echo -e "${CYAN}=== KAOT WebUI ===${NC}"
 echo ""

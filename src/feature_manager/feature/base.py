@@ -66,3 +66,8 @@ class BaseFeature(BaseModel):
         if result is None:
             result = {"status": "success", "message": f"{self.name} applied successfully."}
         return result
+
+    def rollback(self):
+        """应用基线配置，撤销本次已生效的变更。"""
+        self.deploy = "Y"
+        return self.apply_config()
