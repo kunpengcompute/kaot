@@ -37,15 +37,60 @@ cd webui
 python3 app.py --port 8080
 ```
 
-启动后访问：`http://服务器IP:8080`
+启动后访问：`http://127.0.0.1:8080`，首次打开会跳转到 `/login`，输入启动时终端打印的 Token 即可登录。
 
 ### 启动参数
 
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
 | --port | 8080 | 服务端口 |
-| --host | 0.0.0.0 | 绑定地址 |
+| --host | 127.0.0.1 | 绑定地址 |
 | --debug | false | 调试模式 |
+
+## 登录与安全
+
+### 启动 Token
+
+WebUI 启动时会在终端打印一次性登录 Token：
+
+```text
+=== WebUI 登录 Token（仅本次启动有效） ===
+<token>
+请打开 /login 并粘贴该 Token；重启 WebUI 后会重新生成。
+```
+
+打开 `http://127.0.0.1:8080/login`，粘贴 Token 登录。重启 WebUI 后 Token 会变化；systemd 部署可用 `journalctl -u kaot-webui` 查看。
+
+如需固定 Token（自动化/测试），设置环境变量 `KAOT_WEBUI_TOKEN`，此时不会打印 Token 原文。
+
+### 认证与授权
+
+- 除 `/login`、`/static/*`、`/api/health` 外，所有页面和 `/api/*` 都需要登录会话。
+- 所有写操作（POST/PUT/DELETE/PATCH）需要 CSRF Token；前端会自动携带 `X-CSRF-Token`。
+- 当前 Token 对应单管理员角色 `admin`；安装/卸载、配置写/删除需要 admin。
+- 任务带 `owner` 字段，只能访问、中止、重试自己的任务；当前单管理员均为 `admin`。
+- 审计日志：`webui/logs/audit.log`（权限 0600），记录登录、写操作和配置读取等。
+- 会话 Cookie 使用 HttpOnly、SameSite=Lax；HTTPS 部署可设置 `KAOT_WEBUI_COOKIE_SECURE=1`。
+
+### 绑定与远程访问
+
+默认绑定 `127.0.0.1`，只允许本机访问。远程访问建议使用 SSH 隧道：
+
+```bash
+ssh -L 8080:127.0.0.1:8080 user@host
+# 然后在本地浏览器打开 http://127.0.0.1:8080
+```
+
+如必须监听 `0.0.0.0`，请在前置反向代理启用 HTTPS/TLS，并限制来源网段；不要让 Token 经明文 HTTP 传输。
+
+### 相关环境变量
+
+| 变量 | 说明 |
+| --- | --- |
+| `KAOT_WEBUI_TOKEN` | 固定登录 Token（设置后不再打印原文） |
+| `KAOT_WEBUI_SECRET_KEY` | 会话签名密钥；不设置则每次启动随机生成 |
+| `KAOT_WEBUI_COOKIE_SECURE` | `1` 时会话 Cookie 仅 HTTPS 发送 |
+| `KAOT_WEBUI_HOST` | launcher 绑定地址，默认 `127.0.0.1` |
 
 ## 依赖
 

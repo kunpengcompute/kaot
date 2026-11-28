@@ -21,6 +21,7 @@ from src.feature_manager.feature import FEATURE_MAP, FEATURE_NAMES
 from src.utils.config import load_config
 from src.utils.env import check_environment_match
 from src.utils.log import get_logger
+from src.utils.exceptions import ExecutionInterrupted
 from src.utils.common import (
     build_feature_map,
     get_feature_keys,
@@ -31,67 +32,108 @@ from src.utils.common import (
 logger = get_logger(__name__)
 
 
+def _rollback_features(base_map, feature_names):
+    """按逆序对已应用/正在应用的调优项应用基线配置。"""
+    for feat_name in reversed(feature_names):
+        base_feature = base_map.get(feat_name)
+        if base_feature is None:
+            logger.error(f"Cannot rollback '{feat_name}': base feature not found.")
+            continue
+        try:
+            base_feature.rollback()
+            logger.info(f"Rolled back Optimization Item: {feat_name}")
+        except Exception as e:
+            logger.error(f"Failed to rollback Optimization Item {feat_name}: {e}")
+
+
 def run_execute(args, output_dir):
-    target_features, base_map, target_map, base_yaml, same_flag = (
-        check_features_and_generate_base(args, output_dir)
-    )
+    try:
+        target_features, base_map, target_map, base_yaml, same_flag = (
+            check_features_and_generate_base(args, output_dir)
+        )
+    except ExecutionInterrupted:
+        logger.warning("Interrupted before applying any Optimization Item; nothing to roll back.")
+        raise SystemExit(143)
     if same_flag:
         return
-    for feat_name in target_features:
-        base_feature = base_map[feat_name]
-        target_feature = target_map[feat_name]
-        base_feature_config = {feat_name: base_feature}
-        target_feature_config = {feat_name: target_feature}
-        same_flag = is_features_config_equal(
-            base_feature_config, target_feature_config, exclude_attrs=["deploy", "config_bak_path"]
-        )
-        logger.debug(f"{feat_name} same_flag is : {same_flag}")
-        deploy = target_feature.deploy
-        logger.debug(f"{feat_name} deploy is : {deploy}")
-        if deploy not in ["Y", "N", "NA"]:
-            raise RuntimeError(
-                f"Invalid deploy for {feat_name}: {deploy}, must be 'Y' or 'N' or 'NA"
+
+    applied = []
+    current = None
+    try:
+        for feat_name in target_features:
+            current = feat_name
+            base_feature = base_map[feat_name]
+            target_feature = target_map[feat_name]
+            base_feature_config = {feat_name: base_feature}
+            target_feature_config = {feat_name: target_feature}
+            same_flag = is_features_config_equal(
+                base_feature_config, target_feature_config, exclude_attrs=["deploy", "config_bak_path"]
             )
-        if deploy == "Y" and not same_flag:
-            logger.info(f"start apply config Optimization Item: {feat_name}")
-            try:
-                apply_result = target_feature.apply_config()
-                status = (apply_result or {}).get("status", "success")
-                if status == "success":
-                    logger.info(f"Applied {feat_name} configuration successful.")
-                else:
-                    message = (apply_result or {}).get(
-                        "message", f"apply {feat_name} returned status: {status}"
-                    )
-                    raise RuntimeError(f"apply {feat_name} failed: {message}")
-            except Exception as exec_err:
-                logger.error(f"Unexpected error when executing Optimization Item {feat_name}: {str(exec_err)}")
-                logger.warning(f"Terminating process because Optimization Item '{feat_name}' failed and triggered a rollback.")
-                try:
-                    base_feature.deploy = "Y"
-                    rollback_result = base_feature.apply_config()
-                    if rollback_result and rollback_result.get("status") in ("error", "warning"):
-                        raise RuntimeError(
-                            rollback_result.get("message")
-                            or f"rollback {feat_name} returned status: {rollback_result.get('status')}"
-                        )
-                    logger.debug("Rollback applied successfully.")
-                except Exception as rollback_err:
-                    logger.error(f"Rollback applied failed. You can see you base config in {os.path.abspath(base_yaml)}")
-                    raise RuntimeError(f"Failed to rollback config: {rollback_err}")
-                logger.error(
-                    f"Optimization Item '{feat_name}' failed to execute, but the system has successfully rolled back. "
-                    f"Subsequent Optimization Items will not be executed."
+            logger.debug(f"{feat_name} same_flag is : {same_flag}")
+            deploy = target_feature.deploy
+            logger.debug(f"{feat_name} deploy is : {deploy}")
+            if deploy not in ["Y", "N", "NA"]:
+                raise RuntimeError(
+                    f"Invalid deploy for {feat_name}: {deploy}, must be 'Y' or 'N' or 'NA"
                 )
-                raise RuntimeError(f"Optimization Item '{feat_name}' application failed, system rolled back successfully.")
-            logger.debug(f"Apply config Optimization Item finish: {feat_name}")
-        elif deploy == "N" or deploy == "NA":
-            logger.warning(f"The Optimization Item {feat_name} is not required to change.")
-        else:
-            logger.warning(
-                f"The Optimization Item {feat_name} current configuration already matches the target configuration. "
-                f"No changes are required."
-            )
+            if deploy == "Y" and not same_flag:
+                logger.info(f"start apply config Optimization Item: {feat_name}")
+                # 记录本次目标配置，供 hugepages 等特殊回滚场景使用
+                object.__setattr__(base_feature, "_applied_target", target_feature)
+                try:
+                    apply_result = target_feature.apply_config()
+                    status = (apply_result or {}).get("status", "success")
+                    if status == "success":
+                        logger.info(f"Applied {feat_name} configuration successful.")
+                    else:
+                        message = (apply_result or {}).get(
+                            "message", f"apply {feat_name} returned status: {status}"
+                        )
+                        raise RuntimeError(f"apply {feat_name} failed: {message}")
+                except ExecutionInterrupted:
+                    raise
+                except Exception as exec_err:
+                    logger.error(f"Unexpected error when executing Optimization Item {feat_name}: {str(exec_err)}")
+                    logger.warning(f"Terminating process because Optimization Item '{feat_name}' failed and triggered a rollback.")
+                    try:
+                        base_feature.deploy = "Y"
+                        rollback_result = base_feature.apply_config()
+                        if rollback_result and rollback_result.get("status") in ("error", "warning"):
+                            raise RuntimeError(
+                                rollback_result.get("message")
+                                or f"rollback {feat_name} returned status: {rollback_result.get('status')}"
+                            )
+                        logger.debug("Rollback applied successfully.")
+                    except Exception as rollback_err:
+                        logger.error(f"Rollback applied failed. You can see you base config in {os.path.abspath(base_yaml)}")
+                        raise RuntimeError(f"Failed to rollback config: {rollback_err}")
+                    logger.error(
+                        f"Optimization Item '{feat_name}' failed to execute, but the system has successfully rolled back. "
+                        f"Subsequent Optimization Items will not be executed."
+                    )
+                    raise RuntimeError(f"Optimization Item '{feat_name}' application failed, system rolled back successfully.")
+                applied.append(feat_name)
+                current = None
+                logger.debug(f"Apply config Optimization Item finish: {feat_name}")
+            elif deploy == "N" or deploy == "NA":
+                logger.warning(f"The Optimization Item {feat_name} is not required to change.")
+                current = None
+            else:
+                logger.warning(
+                    f"The Optimization Item {feat_name} current configuration already matches the target configuration. "
+                    f"No changes are required."
+                )
+                current = None
+    except ExecutionInterrupted:
+        logger.warning(
+            "Received SIGTERM: rolling back applied Optimization Items in reverse order..."
+        )
+        rollback_names = list(applied)
+        if current and current not in rollback_names:
+            rollback_names.append(current)
+        _rollback_features(base_map, rollback_names)
+        logger.warning("Baseline compensation finished. Please verify the system configuration.")
+        raise SystemExit(143)
 
 
 def check_features_and_generate_base(args, output_dir):
