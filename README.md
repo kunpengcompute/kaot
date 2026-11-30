@@ -32,37 +32,7 @@ python3 kaot.py -h
 
 # 快速上手
 
-## 方式一：WebUI可视化操作
-
-WebUI提供直观的可视化界面，适合不熟悉命令行的用户。
-
-1. 启动WebUI
-```
-cd webui
-bash launcher.sh 8080
-```
-
-2. 访问WebUI
-打开浏览器访问 `http://服务器IP:8080`
-
-3. 选择调优场景
-首页展示4个场景卡片：通用场景、边界网关一体机、金仓数据库、openGauss数据库
-
-4. 执行调优项
-- 点击场景卡片进入调优项列表
-- 选择调优项，填写参数（如有）
-- 点击「生成配置并执行」
-- 查看实时日志
-
-5. 配置文件管理
-在「配置」页面可查看、编辑、执行已生成的配置文件
-
-6. 加速库管理
-在「加速库」页面可安装/卸载BoostKit加速库
-
-详细说明请参考 [WebUI README](webui/README.md)
-
-## 方式二：命令行操作
+## 命令行操作
 
 ### 1. 生成基线文件
 ```python
@@ -125,34 +95,6 @@ python3 kaot.py execute -tp target_config.yaml -f disable_swap
 | kingbase_database | 金仓数据库 | 4 | 数据库参数优化、IO调度配置 |
 | opengauss_database | openGauss数据库 | 2 | 数据库参数优化 |
 
-# WebUI功能
-
-- **场景选择**：卡片式场景展示，点击即可进入
-- **调优项列表**：左侧列表展示所有调优项，包含参数说明
-- **实时日志**：执行过程中实时显示日志，关键信息高亮显示
-- **配置管理**：查看、编辑、执行、删除配置文件
-- **加速库管理**：安装、卸载BoostKit加速库和毕昇JDK
-- **任务管理**：查看历史任务、中止运行中的任务
-
-
-启动方式：
-```bash
-cd webui && bash launcher.sh 8080
-```
-
-或直接使用Python：
-```bash
-cd webui && python3 app.py --port 8080
-```
-
-
-# WebUI功能安全与使用须知
-
- - **BETA版本特性**：当前WebUI为beta版本特性，如您在使用过程遇到问题，请提ISSUE反馈
-- **端口暴露**：WebUI启动后将占用本地 8080 端口并提供页面访问，请注意防火墙及网络安全配置。
-- **生命周期管理**：请在完成调优操作后，立即手动终止WebUI程序，避免不必要的资源占用与安全风险。
-- **环境限制**：WebUI不建议且不支持在生产环境中使用，请仅在受信任的开发或测试环境中运行
-
 # 项目结构
 
 ```
@@ -164,27 +106,19 @@ kaot/
 │   │   └── feature/        # 各调优项实现
 │   ├── install/            # 加速库安装
 │   └── utils/              # 工具函数
-├── webui/                  # WebUI
-│   ├── app.py              # Flask应用
-│   ├── runner.py           # 执行引擎
-│   ├── webui_config.yaml   # UI配置
-│   ├── templates/          # HTML模板
-│   └── static/             # CSS/JS
 ├── output/                 # 输出目录
 │   └── log/                # 执行日志
 ├── test/                   # 测试用例
-│   └ st/
-│       └ test_webui.py     # WebUI测试
+│   └── st/
 ├── requirements.txt        # Python依赖
-├── AGENTS.md               # Agent指令
 └── README.md               # 本文档
 ```
 
 # 测试
 
-运行WebUI测试：
+运行测试：
 ```bash
-python3 -m pytest test/st/test_webui.py -v
+python3 -m pytest test/ -v
 ```
 
 # 贡献指南
