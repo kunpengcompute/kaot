@@ -20,26 +20,42 @@ set -uo pipefail
 # 配置区
 # ----------------------------
 DOWNLOAD_DIR="./install_files"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+CHECKSUM_FILE="${KAOT_INSTALL_CHECKSUM_FILE:-$SCRIPT_DIR/../checksums.txt}"
+
+# 制品名与下载地址支持通过环境变量覆盖，便于切换版本；默认保持原有版本
+RAGEL_TAR_FILENAME="${KAOT_RAGEL_TAR:-ragel-6.10.tar.gz}"
+BOOST_TAR_FILENAME="${KAOT_BOOST_TAR:-boost_1_87_0.tar.gz}"
+PCRE_TAR_FILENAME="${KAOT_PCRE_TAR:-pcre-8.43.tar.gz}"
+HYPERSCAN_ZIP_FILENAME="${KAOT_HYPERSCAN_ZIP:-v5.4.2.aarch64.zip}"
+KSL_ZIP_FILENAME="${KAOT_KSL_ZIP:-BoostKit-ksl_2.5.2.zip}"
+BUILD_SH_FILENAME="build.sh"
+PATCH_FILENAME="khsel_enhanced.patch"
+
+RAGEL_URL="${KAOT_RAGEL_URL:-https://www.colm.net/files/ragel/ragel-6.10.tar.gz}"
+BOOST_URL="${KAOT_BOOST_URL:-https://archives.boost.io/release/1.87.0/source/boost_1_87_0.tar.gz}"
+PCRE_URL="${KAOT_PCRE_URL:-https://sourceforge.net/projects/pcre/files/pcre/8.43/pcre-8.43.tar.gz}"
+BUILD_SH_URL="${KAOT_BUILD_SH_URL:-https://gitee.com/kunpengcompute/hyperscan/raw/2c9ed63c76a8416df169768d1f84e7583c432f65/build.sh}"
+HYPERSCAN_ZIP_URL="${KAOT_HYPERSCAN_ZIP_URL:-https://gitee.com/kunpengcompute/hyperscan/archive/refs/tags/v5.4.2.aarch64.zip}"
+PATCH_URL="${KAOT_PATCH_URL:-https://gitee.com/kunpengcompute/hyperscan/raw/2c9ed63c76a8416df169768d1f84e7583c432f65/khsel_enhanced.patch}"
+
 DOWNLOAD_URLS=(
-  "http://www.colm.net/files/ragel/ragel-6.10.tar.gz"
-  "https://archives.boost.io/release/1.87.0/source/boost_1_87_0.tar.gz"
-  "https://sourceforge.net/projects/pcre/files/pcre/8.43/pcre-8.43.tar.gz"
-  "https://gitee.com/kunpengcompute/hyperscan/raw/khsel/build.sh"
-  "https://gitee.com/kunpengcompute/hyperscan/archive/refs/tags/v5.4.2.aarch64.zip"
-  "https://gitee.com/kunpengcompute/hyperscan/raw/khsel/khsel_enhanced.patch"
+  "$RAGEL_URL"
+  "$BOOST_URL"
+  "$PCRE_URL"
+  "$BUILD_SH_URL"
+  "$HYPERSCAN_ZIP_URL"
+  "$PATCH_URL"
 )
 FILE_NAMES=(
-  "ragel-6.10.tar.gz"
-  "boost_1_87_0.tar.gz"
-  "pcre-8.43.tar.gz"
-  "build.sh"
-  "v5.4.2.aarch64.zip"
-  "khsel_enhanced.patch"
-
+  "$RAGEL_TAR_FILENAME"
+  "$BOOST_TAR_FILENAME"
+  "$PCRE_TAR_FILENAME"
+  "$BUILD_SH_FILENAME"
+  "$HYPERSCAN_ZIP_FILENAME"
+  "$PATCH_FILENAME"
 )
 DEPENDENCIES=("gcc" "sqlite" "make" "cmake" "tar" "sqlite-devel" "gcc-c++" "patch")
-RAGEL_TAR_FILENAME="ragel-6.10.tar.gz"
-BOOST_TAR_FILENAME="boost_1_87_0.tar.gz"
 
 SKIP_RAGEL=0
 SKIP_BOOST=0
@@ -93,18 +109,141 @@ file_exists_and_not_empty() {
   [ -f "$1" ] && [ -s "$1" ]
 }
 
+verify_checksum() {
+  local f="$1"
+  if [ ! -f "$f" ]; then
+    err "文件不存在: $f"
+    return 1
+  fi
+  if [ ! -f "$CHECKSUM_FILE" ]; then
+    if [ "${KAOT_INSTALL_ALLOW_UNVERIFIED:-0}" = "1" ]; then
+      log "WARNING: 未找到校验文件 $CHECKSUM_FILE，按 KAOT_INSTALL_ALLOW_UNVERIFIED=1 继续"
+      return 0
+    fi
+    err "未找到 SHA256 校验文件: $CHECKSUM_FILE"
+    return 1
+  fi
+  local name expected actual
+  name="$(basename "$f")"
+  # 区分“清单整体未填充”与“清单缺少该文件”
+  if ! awk '!/^[[:space:]]*$/ && !/^[[:space:]]*[#;]/ { if (length($1)==64 && $1 ~ /^[0-9a-fA-F]+$/) {found=1; exit} } END{exit(found?0:1)}' "$CHECKSUM_FILE"; then
+    if [ "${KAOT_INSTALL_ALLOW_UNVERIFIED:-0}" = "1" ]; then
+      log "WARNING: SHA256 清单尚未填充，按 KAOT_INSTALL_ALLOW_UNVERIFIED=1 继续"
+      return 0
+    fi
+    err "SHA256 清单尚未填充: $CHECKSUM_FILE"
+    return 1
+  fi
+  # 跳过空行与注释行，只接受 64 位十六进制作为校验和
+  expected=$(awk -v name="$name" '!/^[[:space:]]*$/ && !/^[[:space:]]*[#;]/ { n=$2; sub(/^\*/, "", n); if (n==name && length($1)==64 && $1 ~ /^[0-9a-fA-F]+$/) {print $1; exit} }' "$CHECKSUM_FILE")
+  if [ -z "$expected" ]; then
+    if [ "${KAOT_INSTALL_ALLOW_UNVERIFIED:-0}" = "1" ]; then
+      log "WARNING: $name 无 SHA256 校验和，按 KAOT_INSTALL_ALLOW_UNVERIFIED=1 继续"
+      return 0
+    fi
+    err "$name 无 SHA256 校验和"
+    return 1
+  fi
+  actual=$(sha256sum "$f" | awk '{print $1}')
+  if [ "$actual" != "$expected" ]; then
+    err "$name SHA256 不匹配: expected=$expected actual=$actual"
+    return 1
+  fi
+  log "SHA256 校验通过: $name"
+  return 0
+}
+
+# 预检：在步骤1（文件检查/下载）后，对本次实际会使用的制品统一校验，
+# 通过后才进入依赖安装/编译，避免编译到一半才发现哈希缺失或不匹配。
+preflight_verify() {
+  local failed=0
+
+  # pcre 必填（步骤6 依赖）
+  if file_exists_and_not_empty "$PCRE_TAR_FILENAME"; then
+    verify_checksum "$PCRE_TAR_FILENAME" || failed=1
+  else
+    err "缺少必需制品: $PCRE_TAR_FILENAME"
+    failed=1
+  fi
+
+  # ragel：未 skip 时，存在则校验；不存在则回退系统 ragel
+  if [ "${SKIP_RAGEL:-0}" -ne 1 ]; then
+    if file_exists_and_not_empty "$RAGEL_TAR_FILENAME"; then
+      verify_checksum "$RAGEL_TAR_FILENAME" || failed=1
+    else
+      log "WARNING: 未提供 $RAGEL_TAR_FILENAME，将依赖系统已安装的 ragel"
+    fi
+  fi
+
+  # boost：未 skip 时，存在则校验；不存在则回退系统 boost
+  if [ "${SKIP_BOOST:-0}" -ne 1 ]; then
+    if file_exists_and_not_empty "$BOOST_TAR_FILENAME"; then
+      verify_checksum "$BOOST_TAR_FILENAME" || failed=1
+    else
+      log "WARNING: 未提供 $BOOST_TAR_FILENAME，将依赖系统已安装的 boost"
+    fi
+  fi
+
+  # hyperscan 源码包存在时，校验 zip 及其独立 build.sh / patch
+  if file_exists_and_not_empty "$HYPERSCAN_ZIP_FILENAME"; then
+    verify_checksum "$HYPERSCAN_ZIP_FILENAME" || failed=1
+    if file_exists_and_not_empty "$BUILD_SH_FILENAME"; then
+      verify_checksum "$BUILD_SH_FILENAME" || failed=1
+    fi
+    if file_exists_and_not_empty "$PATCH_FILENAME"; then
+      verify_checksum "$PATCH_FILENAME" || failed=1
+    fi
+  fi
+
+  # KSL zip 存在时校验；内部 RPM 在解压后由 install_rpm_from_zip 校验
+  if file_exists_and_not_empty "$KSL_ZIP_FILENAME"; then
+    verify_checksum "$KSL_ZIP_FILENAME" || failed=1
+  fi
+
+  return $failed
+}
+
+# 解压前校验归档成员路径，拒绝绝对路径与 ../ 穿越
+check_archive_paths() {
+  local archive="$1"
+  local entries=""
+  case "$archive" in
+    *.zip) entries=$(unzip -Z1 "$archive" 2>/dev/null) ;;
+    *.tar.gz|*.tgz) entries=$(tar -tzf "$archive" 2>/dev/null) ;;
+    *) return 0 ;;
+  esac
+  if [ -z "$entries" ]; then
+    err "无法读取归档成员列表: $archive"
+    return 1
+  fi
+  while IFS= read -r entry; do
+    [ -z "$entry" ] && continue
+    case "$entry" in
+      /*|../*|*/../*|*/..)
+        err "归档包含越界路径: $archive -> $entry"
+        return 1
+        ;;
+    esac
+  done <<EOF
+$entries
+EOF
+  return 0
+}
+
 dir_exists() {
   [ -d "$1" ]
 }
 
 extract_tar_gz() {
   local tarfile="$1"
+  check_archive_paths "$tarfile" || return 1
   log "解压 $tarfile"
   tar -xzf "$tarfile"
 }
 
 extract_zip() {
   local zipfile="$1"
+  check_archive_paths "$zipfile" || return 1
   log "解压 $zipfile"
   unzip -o "$zipfile" >/dev/null 2>&1
 }
@@ -121,6 +260,7 @@ extract_and_check_dir() {
     err "包不存在或为空: $tarfile"
     return 1
   fi
+  check_archive_paths "$tarfile" || return 1
   log "解压：$tarfile"
   if ! tar -zxf "$tarfile"; then
     err "解压失败: $tarfile"
@@ -303,6 +443,7 @@ install_boost() {
 
 install_rpm_from_zip() {
   local zipfile="$1"
+  verify_checksum "$zipfile" || return 1
   extract_zip "$zipfile" || return 1
   local rpm_file
   rpm_file=$(find_first_file "boostkit-ksl*.rpm")
@@ -310,6 +451,7 @@ install_rpm_from_zip() {
     err "未找到 boostkit-ksl*.rpm，KSL 安装失败"
     return 1
   fi
+  verify_checksum "$rpm_file" || return 1
   log "安装 KSL RPM：$rpm_file"
   local out
   out=$(rpm -ivh "$rpm_file" 2>&1)
@@ -325,6 +467,14 @@ install_rpm_from_zip() {
 
 run_build_sh_from_zip() {
   local zipfile="$1"
+  verify_checksum "$zipfile" || return 1
+  # 使用前校验下载目录中独立的 build.sh / patch；zip 内文件由 zip 的 SHA256 传递保证
+  if file_exists_and_not_empty "./$BUILD_SH_FILENAME"; then
+    verify_checksum "./$BUILD_SH_FILENAME" || return 1
+  fi
+  if file_exists_and_not_empty "./$PATCH_FILENAME"; then
+    verify_checksum "./$PATCH_FILENAME" || return 1
+  fi
   extract_zip "$zipfile" || return 1
   if file_exists_and_not_empty "./build.sh"; then
     log "在下载目录找到 build.sh，执行 ./build.sh"
@@ -514,6 +664,14 @@ main() {
   log "步骤1 完成：文件检查/下载。当前目录: $(pwd -P)"
   ensure_in_download_dir
 
+  # 1.1 预检：对本次实际会使用的制品统一校验（fail-closed）
+  if ! preflight_verify; then
+    err "安装包完整性预检失败，流程结束（请检查 checksums.txt 是否登记对应哈希）"
+    cd "$ORIG_PWD" || true
+    exit 1
+  fi
+  log "步骤1.1 完成：安装包完整性预检通过。当前目录: $(pwd -P)"
+
   # 2. 依赖检查与安装（sh 兼容写法）
   deps_missing_arr=""
   while IFS= read -r line; do
@@ -554,6 +712,7 @@ EOF
 
   # 3. ragel
   if [ "${SKIP_RAGEL:-0}" -eq 0 ] && file_exists_and_not_empty "$RAGEL_TAR_FILENAME"; then
+    verify_checksum "$RAGEL_TAR_FILENAME" || { cd "$ORIG_PWD" || true; exit 1; }
     install_ragel || { err "ragel build/install failed"; exit 1; }
   fi
   log "步骤3 完成：ragel 编译/安装（或跳过）。当前目录: $(pwd -P)"
@@ -561,6 +720,7 @@ EOF
 
   # 4. boost
   if [ "${SKIP_BOOST:-0}" -eq 0 ] && file_exists_and_not_empty "$BOOST_TAR_FILENAME"; then
+    verify_checksum "$BOOST_TAR_FILENAME" || { cd "$ORIG_PWD" || true; exit 1; }
     install_boost || { err "Boost build/install failed"; exit 1; }
   fi
   log "步骤4 完成：Boost 编译/安装（或跳过）。当前目录: $(pwd -P)"
@@ -575,8 +735,9 @@ EOF
   ensure_in_download_dir
 
   # 6. pcre
-  PCRE_TAR="pcre-8.43.tar.gz"
+  PCRE_TAR="$PCRE_TAR_FILENAME"
   if file_exists_and_not_empty "$PCRE_TAR"; then
+    verify_checksum "$PCRE_TAR" || { cd "$ORIG_PWD" || true; exit 1; }
     extract_and_check_dir "$PCRE_TAR" "pcre-*"
   else
     err "未找到 PCRE 包：$PCRE_TAR，安装失败，流程结束"
@@ -586,15 +747,15 @@ EOF
   ensure_in_download_dir
 
   # 7. KSL
-  if file_exists_and_not_empty "BoostKit-ksl_2.5.2.zip"; then
-    install_rpm_from_zip "BoostKit-ksl_2.5.2.zip" || { err "KSL 安装失败"; exit 1; }
+  if file_exists_and_not_empty "$KSL_ZIP_FILENAME"; then
+    install_rpm_from_zip "$KSL_ZIP_FILENAME" || { err "KSL 安装失败"; exit 1; }
   fi
   log "步骤7 完成。当前目录: $(pwd -P)"
   ensure_in_download_dir
 
   # 8. hyperscan build.sh
-  if file_exists_and_not_empty "v5.4.2.aarch64.zip"; then
-    run_build_sh_from_zip "v5.4.2.aarch64.zip" || { err "Hyperscan build.sh 执行失败"; exit 1; }
+  if file_exists_and_not_empty "$HYPERSCAN_ZIP_FILENAME"; then
+    run_build_sh_from_zip "$HYPERSCAN_ZIP_FILENAME" || { err "Hyperscan build.sh 执行失败"; exit 1; }
   fi
   log "步骤8 完成。当前目录: $(pwd -P)"
   ensure_in_download_dir
