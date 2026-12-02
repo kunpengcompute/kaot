@@ -31,6 +31,23 @@ from src.utils.common import (
 logger = get_logger(__name__)
 
 
+def _extract_apply_error(result):
+    """从 apply 返回值中提取错误信息。
+
+    - 顶层 dict 的 status=error；
+    - 兼容 io_queue 这类按磁盘返回的嵌套 dict（value.status=error）。
+    返回错误消息字符串，未发现错误时返回 None。
+    """
+    if not isinstance(result, dict):
+        return None
+    if result.get("status") == "error":
+        return str(result.get("message") or "unknown error")
+    for value in result.values():
+        if isinstance(value, dict) and value.get("status") == "error":
+            return str(value.get("message") or "unknown error")
+    return None
+
+
 def run_execute(args, output_dir):
     target_features, base_map, target_map, base_yaml, same_flag = (
         check_features_and_generate_base(args, output_dir)
@@ -55,14 +72,22 @@ def run_execute(args, output_dir):
         if deploy == "Y" and not same_flag:
             logger.info(f"start apply config Optimization Item: {feat_name}")
             try:
-                target_feature.apply_config()
+                apply_result = target_feature.apply_config()
+                apply_error = _extract_apply_error(apply_result)
+                if apply_error:
+                    raise RuntimeError(
+                        f"Optimization Item '{feat_name}' apply failed: {apply_error}"
+                    )
                 logger.info(f"Applied {feat_name} configuration successful.")
             except Exception as exec_err:
                 logger.error(f"Unexpected error when executing Optimization Item {feat_name}: {str(exec_err)}")
                 logger.warning(f"Terminating process because Optimization Item '{feat_name}' failed and triggered a rollback.")
                 try:
                     base_feature.deploy = "Y"
-                    base_feature.apply_config()
+                    rollback_result = base_feature.apply_config()
+                    rollback_error = _extract_apply_error(rollback_result)
+                    if rollback_error:
+                        raise RuntimeError(f"rollback apply failed: {rollback_error}")
                     logger.debug("Rollback applied successfully.")
                 except Exception as rollback_err:
                     logger.error(f"Rollback applied failed. You can see you base config in {os.path.abspath(base_yaml)}")

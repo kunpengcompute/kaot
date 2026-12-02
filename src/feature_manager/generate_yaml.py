@@ -24,6 +24,7 @@ from src.utils.common import (
     validate_yaml_path_exist,
 )
 from src.utils.config import TotalConfig, load_config
+from src.utils.db_config_utils import validate_db_config_path
 from src.utils.env import get_environment_info
 from src.utils.log import get_logger
 from src.feature_manager.feature import FEATURE_MAP, load_scenario
@@ -63,18 +64,20 @@ def generate_yaml(features, feature_map, output_dir, generate_type, yaml_path=No
         elif generate_type == "base":
             try:
                 
-                # 自动备份config_path文件
+                # 自动备份config_path文件（先校验路径，防止把任意系统文件复制到 output）
                 if hasattr(feature, "config_path") and getattr(feature, "config_path", None):
                     config_path = getattr(feature, "config_path")
-                    if os.path.isfile(config_path):
-                        base_name = os.path.basename(config_path)
+                    # 路径非法时直接失败，避免以 root 读取/复制任意文件
+                    real_config_path = validate_db_config_path(config_path, for_write=False)
+                    if os.path.isfile(real_config_path):
+                        base_name = os.path.basename(real_config_path)
                         backup_path = os.path.abspath(os.path.join(output_dir, base_name + ".bak"))
                         try:
-                            shutil.copy2(config_path, backup_path)
-                            logger.info(f"Config file {config_path} has been backed up to {backup_path}")
+                            shutil.copy2(real_config_path, backup_path)
+                            logger.info(f"Config file {real_config_path} has been backed up to {backup_path}")
                             feature.config_bak_path = backup_path
                         except Exception as e:
-                            logger.warning(f"Failed to backup config file {config_path}: {e}")
+                            logger.warning(f"Failed to backup config file {real_config_path}: {e}")
                 config = feature.get_current_config()
             except Exception as e:
                 logger.error(f"get_current_config failed for {feature.name}")
@@ -315,12 +318,31 @@ def validate_output_file_name(args):
 def validate_output_path_exist(file_name):
     current_dir = os.getcwd()
     output_dir = os.path.join(current_dir, "output")
-    full_file_path = os.path.join(output_dir, file_name)
 
     if not os.path.isdir(output_dir):
         raise RuntimeError(
             f"Output directory not found! Current working directory: {current_dir}\n"
             f"Please create the 'output' folder first before proceeding"
+        )
+
+    # 只允许 output 下的纯文件名，阻断 ../、绝对路径与软链接逃逸
+    if not isinstance(file_name, str) or not file_name or os.path.isabs(file_name) \
+            or os.path.basename(file_name) != file_name:
+        raise RuntimeError(
+            f"Invalid output file path: {file_name!r}. "
+            f"The file must be a plain file name placed in the 'output' folder"
+        )
+
+    output_root = os.path.realpath(output_dir)
+    full_file_path = os.path.realpath(os.path.join(output_root, file_name))
+    try:
+        inside_output = os.path.commonpath([full_file_path, output_root]) == output_root
+    except ValueError:
+        inside_output = False
+    if not inside_output:
+        raise RuntimeError(
+            f"Invalid output file path: {file_name!r}. "
+            f"The file must be placed in the 'output' folder of the current directory"
         )
 
     if os.path.isfile(full_file_path):

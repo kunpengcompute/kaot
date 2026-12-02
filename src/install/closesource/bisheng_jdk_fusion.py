@@ -18,6 +18,7 @@
 import os
 import subprocess
 from src.utils.log import get_logger
+from src.utils.integrity import IntegrityError, safe_extract_tar, verify_file
 
 # 全局安装目录配置
 DEST_DIR = "/usr/local/bisheng_jdk_fusion"
@@ -75,13 +76,19 @@ def install_bisheng_jdk_fusion(install_dir):
     else:
         logger.error("install_dir is neither a directory nor a file.")
         return
+    # 安装前校验 tar 完整性；缺失/不匹配直接拒绝
+    try:
+        verify_file(package_path)
+    except IntegrityError as e:
+        logger.error(f"Integrity verification failed for {package_path}: {e}")
+        return
     # 解压前，记录目录集合
     before_dirs = set([d for d in os.listdir(install_dir) if os.path.isdir(os.path.join(install_dir, d))])
-    # 解压tar包
+    # 安全解压 tar 包，拒绝路径穿越与危险成员
     try:
-        subprocess.run(["tar", "-xzf", tarfile], check=True, cwd=install_dir)
+        safe_extract_tar(package_path, install_dir)
         logger.info(f"Package {tarfile} extracted successfully.")
-    except subprocess.CalledProcessError as e:
+    except Exception as e:
         logger.error(f"Failed to extract tar package: {e}")
         return
     # 解压后，记录目录集合

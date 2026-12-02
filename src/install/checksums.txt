@@ -1,0 +1,34 @@
+# KAOT 安装包 SHA256 清单
+#
+# 格式（与 sha256sum 一致）：
+#   <sha256>  <filename>
+#
+# 请在可信的构建/发布环境生成并提交本文件，例如：
+#   cd <安装包所在目录>
+#   sha256sum BoostKit-ksl_2.5.2.zip \
+#             boostkit-ksl*.rpm \
+#             ragel-6.10.tar.gz \
+#             boost_1_87_0.tar.gz \
+#             pcre-8.43.tar.gz \
+#             build.sh \
+#             v5.4.2.aarch64.zip \
+#             khsel_enhanced.patch \
+#             *bisheng*fusion*aarch64.tar.gz >> <repo>/src/install/checksums.txt
+#
+# 未登记的文件默认拒绝安装（fail-closed）。
+# 仅测试/应急场景可设置 KAOT_INSTALL_ALLOW_UNVERIFIED=1 显式放行。
+# 也可通过 KAOT_INSTALL_CHECKSUM_FILE 指向外部受控清单。
+
+# Hyperscan 构建依赖（默认版本）
+5f156edb65d20b856d638dd9ee2dfb43285914d9aa2b6ec779dac0270cd56c3f  ragel-6.10.tar.gz
+f55c340aa49763b1925ccf02b2e83f35fdcf634c9d5164a2acb87540173c741d  boost_1_87_0.tar.gz
+0b8e7465dc5e98c757cc3650a20a7843ee4c3edf50aaf60bb33fd879690d2c73  pcre-8.43.tar.gz
+4df19afe68dfd6beb03ea66a5f210828e4e593a32b1399dc1dc318fc54f025e5  build.sh
+9afa80ae7f6ae8777068806a4fa84e241a5e59de013018b8d716ec6ec83d45bb  v5.4.2.aarch64.zip
+2e157c32b28c6320668d5bdb23c30ed2b7a80f2738666acf63564379d139349f  khsel_enhanced.patch
+
+# BiSheng JDK Fusion 1.8.0_462-b22（aarch64）
+378cf8f280751db2cac024886b3094faf269efc2726a886b0dd4397410c270f2  bisheng-jdk8u462-b22-fusion-linux-aarch64.tar.gz
+
+# BoostKit KSL：待补充 BoostKit-ksl*.zip 及解压后的 boostkit-ksl*.rpm 哈希
+

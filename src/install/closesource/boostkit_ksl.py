@@ -14,48 +14,95 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ===========================================================================
+import glob
 import os
+import shutil
 import subprocess
+import tempfile
+
 from src.utils.log import get_logger
+from src.utils.integrity import IntegrityError, safe_extract_zip, verify_file
 
 logger = get_logger(__name__)
 
+
+def _find_ksl_zip(install_dir):
+    """定位 KSL zip：优先 KAOT_KSL_ZIP，其次匹配 BoostKit-ksl*.zip。"""
+    override = os.environ.get("KAOT_KSL_ZIP")
+    if override:
+        return os.path.join(install_dir, override)
+    matches = sorted(glob.glob(os.path.join(install_dir, "BoostKit-ksl*.zip")))
+    return matches[0] if matches else None
+
+
 def install_boostkit_ksl(install_dir):
+    """安装 KSL；返回 True 表示成功或已安装，False 表示失败，便于调用方感知。"""
     logger.info("Installing hyperscan package...")
-    zipfile = "BoostKit-ksl_2.5.2.zip"
-    package_path = os.path.join(install_dir, zipfile)
-    if not os.path.exists(package_path):
-        logger.error(f"Installation package {os.path.abspath(package_path)} does not exist.")
-        return
+    package_path = _find_ksl_zip(install_dir)
+    if not package_path or not os.path.exists(package_path):
+        logger.error(f"Installation package BoostKit-ksl*.zip does not exist in {os.path.abspath(install_dir)}.")
+        return False
     logger.info(f"KSL package path: {os.path.abspath(package_path)}")
+    # 安装前校验 zip 完整性；缺失/不匹配直接拒绝
     try:
-        subprocess.run(["unzip", "-o", zipfile], check=True, cwd=install_dir)
-    except subprocess.CalledProcessError as e:
-        logger.error(f"Failed to unzip installation package: {e}")
-        return
-    rpm_file = None
-    for file in os.listdir(install_dir):
-        if file.startswith("boostkit-ksl") and file.endswith(".rpm"):
-            rpm_file = file
-            break
-    if not rpm_file:
-        logger.error("No RPM file found after extraction.")
-        return
-    # 检查是否已安装
-    rpm_query = subprocess.run([
-        "rpm", "-qa", "boostkit-ksl*"
-    ], capture_output=True, text=True, check=False)
-    installed_pkgs = [line.strip() for line in rpm_query.stdout.splitlines() if line.strip()]
-    if installed_pkgs:
-        logger.info(f"boostkit-ksl 已经安装: {installed_pkgs}，跳过安装。")
-        return
-    logger.info(f"Found RPM file: {os.path.abspath(rpm_file)}, starting installation...")
+        verify_file(package_path)
+    except IntegrityError as e:
+        logger.error(f"Integrity verification failed for {package_path}: {e}")
+        return False
+
+    # 独立临时解压目录，避免从用户可写目录中选中被预先放置的恶意 RPM
     try:
-        subprocess.run(["rpm", "-ivh", rpm_file], check=True, cwd=install_dir)
-    except subprocess.CalledProcessError as e:
-        logger.error(f"Failed to install RPM file: {e}")
-        return
-    logger.info("boostkit_ksl installation completed successfully.")
+        tmp_dir = tempfile.mkdtemp(prefix=".kaot_ksl_", dir=install_dir)
+    except OSError as e:
+        logger.error(f"Failed to create temporary extraction directory in {install_dir}: {e}")
+        return False
+    try:
+        try:
+            safe_extract_zip(package_path, tmp_dir)
+        except Exception as e:
+            logger.error(f"Failed to safely unzip installation package: {e}")
+            return False
+        rpm_file = None
+        for root, _, files in os.walk(tmp_dir):
+            for file in files:
+                if file.startswith("boostkit-ksl") and file.endswith(".rpm"):
+                    rpm_file = os.path.join(root, file)
+                    break
+            if rpm_file:
+                break
+        if not rpm_file:
+            logger.error("No RPM file found after extraction.")
+            return False
+        # 校验最终 RPM 的 SHA256，确保其来自可信 zip
+        try:
+            verify_file(rpm_file)
+        except IntegrityError as e:
+            logger.error(f"Integrity verification failed for {rpm_file}: {e}")
+            return False
+        try:
+            subprocess.run(["rpm", "-K", "--nosignature", rpm_file], check=True,
+                           capture_output=True, text=True)
+        except subprocess.CalledProcessError as e:
+            logger.error(f"RPM digest verification failed for {rpm_file}: {e.stderr or e}")
+            return False
+        # 检查是否已安装
+        rpm_query = subprocess.run([
+            "rpm", "-qa", "boostkit-ksl*"
+        ], capture_output=True, text=True, check=False)
+        installed_pkgs = [line.strip() for line in rpm_query.stdout.splitlines() if line.strip()]
+        if installed_pkgs:
+            logger.info(f"boostkit-ksl 已经安装: {installed_pkgs}，跳过安装。")
+            return True
+        logger.info(f"Found RPM file: {os.path.abspath(rpm_file)}, starting installation...")
+        try:
+            subprocess.run(["rpm", "-ivh", rpm_file], check=True)
+        except subprocess.CalledProcessError as e:
+            logger.error(f"Failed to install RPM file: {e}")
+            return False
+        logger.info("boostkit_ksl installation completed successfully.")
+        return True
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def uninstall_boostkit_ksl():

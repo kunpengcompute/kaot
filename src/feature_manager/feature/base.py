@@ -53,9 +53,9 @@ class BaseFeature(BaseModel):
 
     def apply_config(self):
         """
-        基类实现：模板方法（固定执行流程）
+        基类实现：模板方法（固定执行流程），返回子类执行结果供调用方判定成败。
         """
         logger.info(
             f"Optimization Item {self.name} config validation passed, starting to apply..."
         )
-        self._apply_config_impl()
+        return self._apply_config_impl()

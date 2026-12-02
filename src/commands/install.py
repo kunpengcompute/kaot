@@ -18,6 +18,7 @@ import datetime
 import os
 import subprocess
 from src.utils.log import get_logger, init_logger, LOG_LEVEL
+from src.utils.integrity import IntegrityError, verify_file
 from src.install.closesource.boostkit_ksl import install_boostkit_ksl
 from src.install.closesource.bisheng_jdk_fusion import install_bisheng_jdk_fusion
 
@@ -90,6 +91,11 @@ def run(args):
                 except subprocess.CalledProcessError as e:
                     logger.error(f"Failed to download {name}: {e}")
                     return
+                try:
+                    verify_file(dest_path)
+                except IntegrityError as e:
+                    logger.error(f"Integrity verification failed for {dest_path}: {e}")
+                    return
             elif name in manual_download_url_mapping:
                 url = manual_download_url_mapping[name]
                 logger.error(f"{name} requires manual download. Please visit the following URL, download the package, upload it to your specified directory, and then run: kaot install -n {name} -d <your_dir>")
@@ -133,7 +139,10 @@ def run_install(args, install_dir):
             logger.info(f"Package '{name}' is supported. Starting installation...")
             install_func = install_funcs.get(name)
             if install_func:
-                install_func(install_dir)
+                result = install_func(install_dir)
+                if result is False:
+                    logger.error(f"Installation of '{name}' failed; aborting remaining installs.")
+                    return
             else:
                 logger.error(f"No installation function defined for package '{name}'.")
         else:

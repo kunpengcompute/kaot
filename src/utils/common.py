@@ -44,6 +44,13 @@ def parse_configfile(configfile_str, supported_apps, check_path=True):
             raise ValueError(f"Unknown db type '{dbtype}' in --configfile. Supported types: {', '.join(sorted(supported_apps))}")
         if check_path and not os.path.exists(path):
             raise ValueError(f"Config file path not found: {path}")
+        if check_path:
+            # 延迟导入避免循环依赖；校验必须是指定的数据库配置文件，禁止指向任意系统文件
+            from src.utils.db_config_utils import validate_db_config_path
+            try:
+                validate_db_config_path(path, for_write=False)
+            except ValueError as e:
+                raise ValueError(f"Invalid --configfile path for {dbtype}: {e}")
         result.setdefault(dbtype, []).append(path)
     return result
 
@@ -141,12 +148,32 @@ def validate_yaml_name(file_name):
 def validate_yaml_path_exist(file_name):
     current_dir = os.getcwd()
     output_dir = os.path.join(current_dir, "output")
-    full_file_path = os.path.join(output_dir, file_name)
 
     if not os.path.isdir(output_dir):
         raise RuntimeError(
             f"Output directory not found! Current working directory: {current_dir}\nPlease create the 'output' folder first and place the target file in it"
         )
+
+    # 只允许 output 目录下的纯文件名，阻断 ../、绝对路径与软链接逃逸
+    if not isinstance(file_name, str) or not file_name or os.path.isabs(file_name) \
+            or os.path.basename(file_name) != file_name:
+        raise RuntimeError(
+            f"Invalid configuration file path: {file_name!r}. "
+            f"The file must be a plain file name placed in the 'output' folder"
+        )
+
+    output_root = os.path.realpath(output_dir)
+    full_file_path = os.path.realpath(os.path.join(output_root, file_name))
+    try:
+        inside_output = os.path.commonpath([full_file_path, output_root]) == output_root
+    except ValueError:
+        inside_output = False
+    if not inside_output:
+        raise RuntimeError(
+            f"Invalid configuration file path: {file_name!r}. "
+            f"The file must be placed in the 'output' folder of the current directory"
+        )
+
     if not os.path.isfile(full_file_path):
         raise RuntimeError(
             f"Configuration file does not exist! Please verify the path: {full_file_path}\n"
