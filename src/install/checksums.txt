@@ -30,5 +30,8 @@ f55c340aa49763b1925ccf02b2e83f35fdcf634c9d5164a2acb87540173c741d  boost_1_87_0.t
 # BiSheng JDK Fusion 1.8.0_462-b22（aarch64）
 378cf8f280751db2cac024886b3094faf269efc2726a886b0dd4397410c270f2  bisheng-jdk8u462-b22-fusion-linux-aarch64.tar.gz
 
-# BoostKit KSL：待补充 BoostKit-ksl*.zip 及解压后的 boostkit-ksl*.rpm 哈希
+# BoostKit KSL zip 占位哈希：该值可能非最新，发布前请替换为 BoostKit-ksl_2.5.2.zip 的真实 SHA256
+# 注意：以下全 0 仅为占位，不是真实哈希；当前 KSL 安装会因校验失败而拒绝（fail-closed）
+0000000000000000000000000000000000000000000000000000000000000000  BoostKit-ksl_2.5.2.zip
+# BoostKit KSL 内部 RPM：该值可能非最新，请按实际 boostkit-ksl*.rpm 文件名登记真实 SHA256
 

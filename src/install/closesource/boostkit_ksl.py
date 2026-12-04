@@ -79,6 +79,8 @@ def install_boostkit_ksl(install_dir):
         except IntegrityError as e:
             logger.error(f"Integrity verification failed for {rpm_file}: {e}")
             return False
+        # 以 SHA256 清单为主校验；这里额外校验 RPM 自身摘要。
+        # GPG 验签依赖厂商公钥分发，当前不强制（见漏洞 I-0006 的处理决策）。
         try:
             subprocess.run(["rpm", "-K", "--nosignature", rpm_file], check=True,
                            capture_output=True, text=True)

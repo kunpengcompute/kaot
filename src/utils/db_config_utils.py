@@ -7,7 +7,6 @@ import logging
 import os
 import re
 import shlex
-import shutil
 
 from src.utils.common import run_cmd
 from src.utils import file_edit
@@ -207,9 +206,12 @@ def update_config_file(config_path, config_dict, non_config_keys=None):
             new_lines = _build_updated_lines(
                 config_lines, new_lines, config_dict, keys_to_update
             )
-            # 写前备份，失败时保留原始内容；随后原子替换，避免半截文件
+            # 写前备份：读取内容后用原子替换写入，避免 copy2 跟随预置的 .kaot.bak 符号链接
+            backup_path = real_path + ".kaot.bak"
             try:
-                shutil.copy2(real_path, real_path + ".kaot.bak")
+                with open(real_path, "r", encoding="utf-8") as src:
+                    backup_content = src.read()
+                file_edit.atomic_write(backup_path, backup_content)
             except OSError as e:
                 logger.warning(f"Failed to backup config file: {e}")
             file_edit.atomic_write(real_path, "".join(new_lines))
