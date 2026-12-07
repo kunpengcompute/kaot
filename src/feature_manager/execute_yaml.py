@@ -31,20 +31,29 @@ from src.utils.common import (
 logger = get_logger(__name__)
 
 
-def _extract_apply_error(result):
-    """从 apply 返回值中提取错误信息。
+_APPLY_FAILURE_STATUSES = ("error", "warning")
 
-    - 顶层 dict 的 status=error；
-    - 兼容 io_queue 这类按磁盘返回的嵌套 dict（value.status=error）。
-    返回错误消息字符串，未发现错误时返回 None。
+
+def _extract_apply_error(result):
+    """从 apply 返回值中提取失败信息。
+
+    - 顶层 dict 的 status 为 error/warning；
+    - 兼容 io_queue 这类按磁盘返回的嵌套 dict（value.status 为 error/warning）。
+    warning 表示部分生效（例如配置已写但未真正应用），按失败处理以触发回滚。
+    返回错误消息字符串，未发现失败时返回 None。
     """
     if not isinstance(result, dict):
         return None
-    if result.get("status") == "error":
-        return str(result.get("message") or "unknown error")
+    status = result.get("status")
+    if status in _APPLY_FAILURE_STATUSES:
+        message = str(result.get("message") or "unknown error")
+        return message if status == "error" else f"warning: {message}"
     for value in result.values():
-        if isinstance(value, dict) and value.get("status") == "error":
-            return str(value.get("message") or "unknown error")
+        if isinstance(value, dict):
+            status = value.get("status")
+            if status in _APPLY_FAILURE_STATUSES:
+                message = str(value.get("message") or "unknown error")
+                return message if status == "error" else f"warning: {message}"
     return None
 
 

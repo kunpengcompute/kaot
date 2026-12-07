@@ -209,15 +209,12 @@ def _extract_tar_members_safely(tf, dest_real):
 
 
 def safe_extract_tar(tar_path: str, dest: str) -> None:
-    """安全解压 tar/tar.gz：拒绝绝对路径、路径穿越、设备/FIFO、越界软链接。"""
+    """安全解压 tar/tar.gz：始终逐成员校验后解压。
+
+    不依赖 Python 的 ``filter`` 参数，因此在旧版本 Python 上也不存在
+    “无校验 extractall”回退路径；每个成员在落盘前重新做路径/链接校验。
+    """
     dest_real = os.path.realpath(dest)
     os.makedirs(dest_real, exist_ok=True)
     with tarfile.open(tar_path) as tf:
-        # 先做静态校验，尽早拒绝明显越界成员
-        for member in tf.getmembers():
-            _validate_tar_member(member, dest_real)
-        try:
-            tf.extractall(dest_real, filter="data")
-        except TypeError:
-            # 旧 Python 不支持 filter，改为逐成员校验后解压，避免无校验 extractall
-            _extract_tar_members_safely(tf, dest_real)
+        _extract_tar_members_safely(tf, dest_real)

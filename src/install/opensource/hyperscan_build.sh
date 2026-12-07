@@ -60,6 +60,12 @@ DEPENDENCIES=("gcc" "sqlite" "make" "cmake" "tar" "sqlite-devel" "gcc-c++" "patc
 SKIP_RAGEL=0
 SKIP_BOOST=0
 
+# 记录本次从“已校验归档”解压出的源码目录，后续编译只允许使用这些目录
+EXTRACTED_DIR=""
+BOOST_SRC_DIR=""
+PCRE_SRC_DIR=""
+HYPERSCAN_SRC_DIR=""
+
 log() { echo "$*"; }
 err() { log "ERROR: $*" >&2; }
 
@@ -230,6 +236,25 @@ EOF
   return 0
 }
 
+# 读取归档的唯一顶层目录名；用于把编译目录绑定到本次已校验的归档
+archive_top_level() {
+  local archive="$1"
+  local entries
+  case "$archive" in
+    *.zip) entries=$(unzip -Z1 "$archive" 2>/dev/null) ;;
+    *.tar.gz|*.tgz) entries=$(tar -tzf "$archive" 2>/dev/null) ;;
+    *) return 1 ;;
+  esac
+  [ -n "$entries" ] || return 1
+  local tops
+  tops=$(printf '%s\n' "$entries" | awk -F/ 'NF>0 && $1!="" {print $1}' | sort -u)
+  # 只接受唯一的顶层目录，避免歧义或预置目录混入
+  if [ "$(printf '%s\n' "$tops" | grep -c .)" -ne 1 ]; then
+    return 1
+  fi
+  printf '%s\n' "$tops"
+}
+
 dir_exists() {
   [ -d "$1" ]
 }
@@ -261,31 +286,34 @@ extract_and_check_dir() {
     return 1
   fi
   check_archive_paths "$tarfile" || return 1
+  local topdir
+  topdir=$(archive_top_level "$tarfile") || {
+    err "无法从归档确定唯一顶层目录: $tarfile"
+    return 1
+  }
+  case "$topdir" in
+    $dir_pattern) ;;
+    *)
+      err "归档顶层目录 $topdir 与预期模式 $dir_pattern 不匹配"
+      return 1
+      ;;
+  esac
+  # 清理同名旧目录，避免与预置目录合并后被当作可信源码
+  if [ -e "$topdir" ]; then
+    rm -rf -- "$topdir" || { err "无法清理旧目录: $topdir"; return 1; }
+  fi
   log "解压：$tarfile"
   if ! tar -zxf "$tarfile"; then
     err "解压失败: $tarfile"
     return 1
   fi
-  local topdir
-  topdir=$(ls -d $dir_pattern 2>/dev/null | head -n1 || true)
-  if [ -z "$topdir" ] || [ ! -d "$topdir" ]; then
-    err "无法定位解压后的源码目录: $dir_pattern，请手动检查"
+  if [ ! -d "$topdir" ]; then
+    err "解压后未找到预期目录: $topdir"
     return 1
   fi
+  EXTRACTED_DIR="$topdir"
   log "已解压到目录: $topdir"
   return 0
-}
-
-find_first_dir() {
-  # 查找当前目录下第一个匹配的目录
-  local pattern="$1"
-  ls -d $pattern 2>/dev/null | head -n1 || true
-}
-
-find_first_file() {
-  # 查找当前目录下第一个匹配的文件
-  local pattern="$1"
-  ls -1 $pattern 2>/dev/null | head -n1 || true
 }
 
 run_with_log() {
@@ -357,10 +385,13 @@ build_and_install_from_tar() {
   local install_cmd="$5"
   local ignore_error="${6:-0}"
 
-  # 解压并查找源码目录
+  # 解压并查找源码目录（只使用本次从已校验归档解压出的目录）
   extract_and_check_dir "$tarfile" "$dir_pattern" || return 1
-  local topdir
-  topdir=$(ls -d $dir_pattern 2>/dev/null | head -n1 || true)
+  local topdir="$EXTRACTED_DIR"
+  if [ -z "$topdir" ] || [ ! -d "$topdir" ]; then
+    err "未得到已校验归档的解压目录: $tarfile"
+    return 1
+  fi
   log "进入源码目录: $topdir"
   pushd "$topdir" >/dev/null || { err "进入 $topdir 失败"; return 1; }
 
@@ -435,7 +466,8 @@ install_boost() {
     "./bootstrap.sh --with-libraries=all --with-toolset=gcc" \
     "./b2 toolset=gcc -j$(nproc 2>/dev/null || echo 1)" \
     "./b2 install --prefix=/usr" \
-    1
+    1 || return 1
+  BOOST_SRC_DIR="$EXTRACTED_DIR"
   refresh_ldconfig || return 1
   log "Boost install finished (errors in build/install are ignored)"
   return 0
@@ -444,18 +476,31 @@ install_boost() {
 install_rpm_from_zip() {
   local zipfile="$1"
   verify_checksum "$zipfile" || return 1
-  extract_zip "$zipfile" || return 1
-  local rpm_file
-  rpm_file=$(find_first_file "boostkit-ksl*.rpm")
-  if [ -z "$rpm_file" ]; then
-    err "未找到 boostkit-ksl*.rpm，KSL 安装失败"
+  check_archive_paths "$zipfile" || return 1
+  # 独立临时目录解压，避免从预置目录中选中被替换的 RPM
+  local tmp_dir
+  tmp_dir=$(mktemp -d "./.kaot_ksl.XXXXXX") || { err "无法创建 KSL 临时解压目录"; return 1; }
+  if ! unzip -o "$zipfile" -d "$tmp_dir" >/dev/null 2>&1; then
+    err "解压 KSL zip 失败: $zipfile"
+    rm -rf -- "$tmp_dir"
     return 1
   fi
-  verify_checksum "$rpm_file" || return 1
+  local rpm_file
+  rpm_file=$(find "$tmp_dir" -type f -name 'boostkit-ksl*.rpm' | head -n1 || true)
+  if [ -z "$rpm_file" ]; then
+    err "未找到 boostkit-ksl*.rpm，KSL 安装失败"
+    rm -rf -- "$tmp_dir"
+    return 1
+  fi
+  if ! verify_checksum "$rpm_file"; then
+    rm -rf -- "$tmp_dir"
+    return 1
+  fi
   log "安装 KSL RPM：$rpm_file"
-  local out
+  local out rc
   out=$(rpm -ivh "$rpm_file" 2>&1)
-  local rc=$?
+  rc=$?
+  rm -rf -- "$tmp_dir"
   if [ $rc -eq 0 ] || echo "$out" | grep -qi "already installed"; then
     log "KSL RPM 安装完成或已安装: $rpm_file"
     return 0
@@ -475,15 +520,27 @@ run_build_sh_from_zip() {
   if file_exists_and_not_empty "./$PATCH_FILENAME"; then
     verify_checksum "./$PATCH_FILENAME" || return 1
   fi
+  local topdir
+  topdir=$(archive_top_level "$zipfile") || {
+    err "无法从 Hyperscan zip 确定唯一顶层目录: $zipfile"
+    return 1
+  }
+  case "$topdir" in
+    hyperscan*) ;;
+    *) err "Hyperscan zip 顶层目录不符合预期: $topdir"; return 1 ;;
+  esac
+  # 清理同名旧目录，避免与预置目录合并
+  if [ -e "$topdir" ]; then
+    rm -rf -- "$topdir" || { err "无法清理旧目录: $topdir"; return 1; }
+  fi
   extract_zip "$zipfile" || return 1
+  HYPERSCAN_SRC_DIR="$topdir"
   if file_exists_and_not_empty "./build.sh"; then
     log "在下载目录找到 build.sh，执行 ./build.sh"
     sh ./build.sh || { err "执行 Hyperscan build.sh 失败"; return 1; }
     log "Hyperscan build.sh 执行完成"
     return 0
   fi
-  local topdir
-  topdir=$(find_first_dir "hyperscan*")
   if [ -n "$topdir" ] && file_exists_and_not_empty "$topdir/build.sh"; then
     log "在 $topdir 找到 build.sh，进入并执行"
     (cd "$topdir" && sh build.sh) || { err "执行 Hyperscan build.sh 失败：$topdir/build.sh"; return 1; }
@@ -496,25 +553,19 @@ run_build_sh_from_zip() {
 
 build_hyperscan_from_source() {
   # 3) 编译 Hyperscan：准备 boost 头文件、拷贝 pcre、修改 pcre/CMakeLists.txt 并 cmake/make
-  local hyperscan_dir="${1:-hyperscan}"   # 相对于 DOWNLOAD_DIR
+  local hyperscan_dir="${1:-}"
 
-  # 定位 Hyperscan 源码目录
-  local hs_src=""
-  if [ -d "$hyperscan_dir" ]; then
-    hs_src="$hyperscan_dir"
-  else
-    hs_src=$(ls -d hyperscan* 2>/dev/null | head -n1 || true)
-  fi
-  if [ -z "$hs_src" ] || [ ! -d "$hs_src" ]; then
-    err "未找到 Hyperscan 源码目录: $hyperscan_dir"
+  # 只使用本次从已校验 Hyperscan zip 解压出的源码目录
+  if [ -z "$hyperscan_dir" ] || [ ! -d "$hyperscan_dir" ]; then
+    err "未找到本次已校验 Hyperscan 源码目录: $hyperscan_dir"
     return 1
   fi
+  local hs_src="$hyperscan_dir"
 
-  # 定位 Boost 解压目录
-  local boost_src
-  boost_src=$(ls -d boost_* 2>/dev/null | head -n1 || true)
+  # 只使用本次从已校验 Boost 归档解压出的目录
+  local boost_src="${BOOST_SRC_DIR:-}"
   if [ -z "$boost_src" ] || [ ! -d "$boost_src" ]; then
-    err "未找到 Boost 源码目录（请先解压 Boost）: boost_*"
+    err "未找到本次已校验 Boost 源码目录（请提供并校验 boost 归档）"
     return 1
   fi
   boost_src=$(realpath "$boost_src")
@@ -534,13 +585,10 @@ build_hyperscan_from_source() {
   ln -s "$boost_src/boost" include/boost || { err "创建软链接失败"; popd >/dev/null; return 1; }
   popd >/dev/null
 
-  # 拷贝 PCRE 源码到 hyperscan/pcre
-  local pcre_src="pcre-8.43"
-  if [ ! -d "$pcre_src" ]; then
-    pcre_src=$(ls -d pcre-* 2>/dev/null | grep "pcre-8.43" | head -n1 || true)
-  fi
+  # 拷贝 PCRE 源码到 hyperscan/pcre（只使用本次已校验归档解压出的目录）
+  local pcre_src="${PCRE_SRC_DIR:-}"
   if [ -z "$pcre_src" ] || [ ! -d "$pcre_src" ]; then
-    err "未找到 PCRE 源码目录，请先解压 pcre-8.43.tar.gz"
+    err "未找到本次已校验 PCRE 源码目录"
     return 1
   fi
 
@@ -738,7 +786,8 @@ EOF
   PCRE_TAR="$PCRE_TAR_FILENAME"
   if file_exists_and_not_empty "$PCRE_TAR"; then
     verify_checksum "$PCRE_TAR" || { cd "$ORIG_PWD" || true; exit 1; }
-    extract_and_check_dir "$PCRE_TAR" "pcre-*"
+    extract_and_check_dir "$PCRE_TAR" "pcre-*" || { err "PCRE 解压失败"; cd "$ORIG_PWD" || true; exit 1; }
+    PCRE_SRC_DIR="$EXTRACTED_DIR"
   else
     err "未找到 PCRE 包：$PCRE_TAR，安装失败，流程结束"
     exit 1
@@ -760,9 +809,11 @@ EOF
   log "步骤8 完成。当前目录: $(pwd -P)"
   ensure_in_download_dir
 
-  # 9. hyperscan源码编译（可补充公共编译逻辑）
-  if [ -d "hyperscan" ] || ls -d hyperscan* 1>/dev/null 2>&1; then
-    build_hyperscan_from_source "hyperscan" || { err "Hyperscan source build failed"; exit 1; }
+  # 9. hyperscan源码编译（只编译本次已校验 zip 解压出的目录）
+  if [ -n "${HYPERSCAN_SRC_DIR:-}" ] && [ -d "$HYPERSCAN_SRC_DIR" ]; then
+    build_hyperscan_from_source "$HYPERSCAN_SRC_DIR" || { err "Hyperscan source build failed"; exit 1; }
+  else
+    log "未找到本次已校验 zip 解压出的 Hyperscan 源码目录，跳过步骤9"
   fi
   log "步骤9 完成。当前目录: $(pwd -P)"
   ensure_in_download_dir

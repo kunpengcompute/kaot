@@ -26,11 +26,12 @@ DEST_DIR = "/usr/local/bisheng_jdk_fusion"
 logger = get_logger(__name__)
 
 def install_bisheng_jdk_fusion(install_dir):
+    """安装 BiSheng JDK Fusion；返回 True 表示成功或已安装，False 表示失败。"""
     # 检查root权限
     if hasattr(os, 'geteuid'):
         if os.geteuid() != 0:
             logger.error("Root privileges are required to install BiSheng JDK Fusion. Please run as root or use sudo.")
-            return
+            return False
 
     # 检查当前JAVA版本兼容性
     try:
@@ -41,14 +42,14 @@ def install_bisheng_jdk_fusion(install_dir):
             logger.info(f"Current JAVA version compatibility check passed")
         elif compatibility == SAME_AS_FUSION_VERSION:
             logger.info(f"Current JAVA version is the same as BiSheng JDK Fusion version,stop installation to avoid conflicts")
-            return
+            return True
         else:
             logger.error(f"Current JAVA version is not compatible with BiSheng JDK Fusion: {jdk_info}")
-            return
-           
+            return False
+
     except Exception as e:
         logger.error(f"Failed to check JAVA version compatibility: {e}")
-        return
+        return False
 
     logger.info("Start installing BiSheng JDK Fusion...")
     # 支持 install_dir 为目录或文件
@@ -63,7 +64,7 @@ def install_bisheng_jdk_fusion(install_dir):
                 break
         if not tarfile:
             logger.error("No installation package found with keywords 'bisheng', 'fusion', 'aarch64' in the filename.")
-            return
+            return False
     elif os.path.isfile(install_dir):
         # 文件模式，直接使用
         tarfile = os.path.basename(install_dir)
@@ -71,17 +72,17 @@ def install_bisheng_jdk_fusion(install_dir):
         # 检查文件名关键字
         if not (tarfile.endswith(".tar.gz") and all(k in tarfile.lower() for k in ["bisheng", "fusion", "aarch64"])):
             logger.error("Specified file does not match required keywords or extension.")
-            return
+            return False
         install_dir = os.path.dirname(install_dir)
     else:
         logger.error("install_dir is neither a directory nor a file.")
-        return
+        return False
     # 安装前校验 tar 完整性；缺失/不匹配直接拒绝
     try:
         verify_file(package_path)
     except IntegrityError as e:
         logger.error(f"Integrity verification failed for {package_path}: {e}")
-        return
+        return False
     # 解压前，记录目录集合
     before_dirs = set([d for d in os.listdir(install_dir) if os.path.isdir(os.path.join(install_dir, d))])
     # 安全解压 tar 包，拒绝路径穿越与危险成员
@@ -90,14 +91,14 @@ def install_bisheng_jdk_fusion(install_dir):
         logger.info(f"Package {tarfile} extracted successfully.")
     except Exception as e:
         logger.error(f"Failed to extract tar package: {e}")
-        return
+        return False
     # 解压后，记录目录集合
     after_dirs = set([d for d in os.listdir(install_dir) if os.path.isdir(os.path.join(install_dir, d))])
     # 新增目录即为解压出的目录
     new_dirs = list(after_dirs - before_dirs)
     if not new_dirs:
         logger.error("No new directory found after extraction.")
-        return
+        return False
     extracted_dir = os.path.join(install_dir, new_dirs[0])
     # 复制到目标目录
     try:
@@ -105,7 +106,7 @@ def install_bisheng_jdk_fusion(install_dir):
         logger.info(f"Copied JDK Fusion to {DEST_DIR}.")
     except subprocess.CalledProcessError as e:
         logger.error(f"Failed to copy files: {e}")
-        return
+        return False
     # 设置系统级环境变量并持久化到/etc/profile.d/bisheng_jdk_fusion.sh
     profile_d_path = "/etc/profile.d/bisheng_jdk_fusion.sh"
     env_lines = [
@@ -118,8 +119,9 @@ def install_bisheng_jdk_fusion(install_dir):
         logger.info(f"System environment variables set and persisted in {profile_d_path}.")
     except Exception as e:
         logger.error(f"Failed to persist system environment variables: {e}")
-        return
+        return False
     logger.warning(f"BiSheng JDK Fusion installation completed. Please run 'source {profile_d_path}' in your shell to activate JAVA_HOME and PATH, then use 'java -version' or 'python3 kaot.py basecfg' to verify installation.")
+    return True
 
 
 def uninstall_bisheng_jdk_fusion():
