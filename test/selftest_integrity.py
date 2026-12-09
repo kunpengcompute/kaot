@@ -106,6 +106,7 @@ ZIP_CASES = [
 
 
 def build_tar(path, members):
+    """按用例描述构造 tar.gz。"""
     with tarfile.open(path, "w:gz") as tf:
         for name, opt in members:
             info = tarfile.TarInfo(name)
@@ -121,15 +122,18 @@ def build_tar(path, members):
 
 
 def build_zip(path, members):
+    """按用例描述构造 zip；软链接成员的目标写在成员内容里（info-zip 约定）。"""
     with zipfile.ZipFile(path, "w") as zf:
         for name, opt in members:
             info = zipfile.ZipInfo(name)
             info.external_attr = (opt.get("mode", 0o644)) << 16
             if opt.get("type") == SYM:
                 info.external_attr = (stat.S_IFLNK | 0o777) << 16
-            if opt.get("type") == DIR:
+            elif opt.get("type") == DIR:
                 info.external_attr = (stat.S_IFDIR | 0o755) << 16
             data = opt.get("data")
+            if data is None and opt.get("type") == SYM:
+                data = opt.get("linkname", "").encode()
             zf.writestr(info, data or b"")
 
 
@@ -142,6 +146,7 @@ def _check_no_partial(dest, should_allow):
 
 
 def _run_case(name, builder, archive_name, extractor, members, should_allow):
+    """执行单条用例：构造归档、解压、断言拒绝/放行与“不留半成品”。"""
     root = tempfile.mkdtemp(prefix="kaot_selftest_")
     try:
         dest = os.path.join(root, "dest")
@@ -149,7 +154,8 @@ def _run_case(name, builder, archive_name, extractor, members, should_allow):
         archive = os.path.join(root, archive_name)
         try:
             builder(archive, members)
-        except (OSError, PermissionError) as exc:
+        except OSError as exc:
+            # PermissionError 是 OSError 子类，这里只捕获父类，避免重复捕获（G.ERR.09）。
             if getattr(exc, "winerror", None) == 1314 or "privilege" in str(exc).lower():
                 print(f"SKIP  {name}（本机无法构造该归档：{exc}）")
                 return None
@@ -209,8 +215,12 @@ def _check_contents():
                             ("sub/", {"type": DIR}),
                             ("sub/g.txt", {"data": b"ok2"})])
         safe_extract_tar(archive, dest)
-        ok = (open(os.path.join(dest, "f.txt"), "rb").read() == b"ok"
-              and open(os.path.join(dest, "sub", "g.txt"), "rb").read() == b"ok2")
+        content_ok = False
+        with open(os.path.join(dest, "f.txt"), "rb") as fh:
+            content_ok = fh.read() == b"ok"
+        with open(os.path.join(dest, "sub", "g.txt"), "rb") as fh:
+            content_ok = content_ok and fh.read() == b"ok2"
+        ok = content_ok
         print(f"{'PASS' if ok else 'FAIL'}  正常包内容校验")
         return ok
     finally:
@@ -218,6 +228,7 @@ def _check_contents():
 
 
 def main():
+    """顺序执行全部用例，返回进程退出码（0 表示全部通过）。"""
     results = []
     for name, members, should_allow in TAR_CASES:
         results.append(_run_case(name, build_tar, "a.tar.gz", safe_extract_tar,

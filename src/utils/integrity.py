@@ -240,8 +240,8 @@ def _validate_tar_member(member, dest_real):
 
 
 def _strip_special_bits(mode: int) -> int:
-    mode &= 0o777
-    return mode & ~(stat.S_ISUID | stat.S_ISGID)
+    """只保留 rwx 权限位，丢弃 setuid/setgid/sticky 等高位。"""
+    return mode & 0o777
 
 
 def _write_target(target: str, mode: int, src) -> None:
@@ -263,12 +263,11 @@ def _write_target(target: str, mode: int, src) -> None:
             pass  # Windows 上 chmod 基本无效，不影响安全性
 
 
-def _remove_existing(target: str, member_name: str, is_dir_member: bool) -> None:
+def _remove_existing(target: str, member_name: str) -> None:
+    """写入前清掉同名旧文件/旧链接；若同名项是目录则视为不安全。"""
     if not os.path.lexists(target):
         return
     if os.path.isdir(target) and not os.path.islink(target):
-        if is_dir_member:
-            return
         raise UnsafeArchiveError(f"target is a directory: {member_name!r}")
     os.unlink(target)
 
@@ -299,7 +298,7 @@ def _extract_tar_members_safely(tf, dest_real):
         # 再确认一次父目录没被前面的成员换成 symlink。
         if not _is_within(dest_real, os.path.realpath(os.path.dirname(target))):
             raise UnsafeArchiveError(f"parent escaped during extraction: {member.name!r}")
-        _remove_existing(target, member.name, member.isdir())
+        _remove_existing(target, member.name)
 
         if member.issym():
             os.symlink(member.linkname, target)
@@ -367,7 +366,7 @@ def safe_extract_zip(zip_path: str, dest: str) -> None:
             os.makedirs(os.path.dirname(target), exist_ok=True)
             if not _is_within(dest_real, os.path.realpath(os.path.dirname(target))):
                 raise UnsafeArchiveError(f"parent escaped during extraction: {info.filename!r}")
-            _remove_existing(target, info.filename, False)
+            _remove_existing(target, info.filename)
             mode = info.external_attr >> 16
             mode = _strip_special_bits(mode) if mode else 0o644
             with zf.open(info) as src:
