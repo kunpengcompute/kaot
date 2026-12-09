@@ -18,12 +18,25 @@
 import os
 import subprocess
 from src.utils.log import get_logger
-from src.utils.integrity import IntegrityError, safe_extract_tar, verify_file
+from src.utils.integrity import (
+    IntegrityError,
+    safe_extract_tar_fileobj,
+    verify_fileobj,
+)
 
 # 全局安装目录配置
 DEST_DIR = "/usr/local/bisheng_jdk_fusion"
 
 logger = get_logger(__name__)
+
+
+def _open_package_nofollow(path):
+    """只读打开安装包，且不跟随符号链接；返回 fd 供校验与解压复用。"""
+    flags = os.O_RDONLY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    return os.open(path, flags)
+
 
 def install_bisheng_jdk_fusion(install_dir):
     """安装 BiSheng JDK Fusion；返回 True 表示成功或已安装，False 表示失败。"""
@@ -77,21 +90,34 @@ def install_bisheng_jdk_fusion(install_dir):
     else:
         logger.error("install_dir is neither a directory nor a file.")
         return False
-    # 安装前校验 tar 完整性；缺失/不匹配直接拒绝
+    # 安装前校验 + 解压：只按路径打开一次（不跟随符号链接），
+    # 两个步骤复用同一个 fd，消除“校验后按路径重新打开”被替换的窗口。
     try:
-        verify_file(package_path)
-    except IntegrityError as e:
-        logger.error(f"Integrity verification failed for {package_path}: {e}")
+        fd = _open_package_nofollow(package_path)
+    except OSError as e:
+        logger.error(f"Failed to open package {package_path}: {e}")
         return False
-    # 解压前，记录目录集合
-    before_dirs = set([d for d in os.listdir(install_dir) if os.path.isdir(os.path.join(install_dir, d))])
-    # 安全解压 tar 包，拒绝路径穿越与危险成员
     try:
-        safe_extract_tar(package_path, install_dir)
-        logger.info(f"Package {tarfile} extracted successfully.")
-    except Exception as e:
-        logger.error(f"Failed to extract tar package: {e}")
-        return False
+        # 安装前校验 tar 完整性；缺失/不匹配直接拒绝
+        try:
+            with os.fdopen(os.dup(fd), "rb") as fobj:
+                verify_fileobj(fobj, tarfile)
+        except IntegrityError as e:
+            logger.error(f"Integrity verification failed for {package_path}: {e}")
+            return False
+        # 解压前，记录目录集合
+        before_dirs = set([d for d in os.listdir(install_dir) if os.path.isdir(os.path.join(install_dir, d))])
+        # 安全解压 tar 包，拒绝路径穿越与危险成员
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            with os.fdopen(os.dup(fd), "rb") as fobj:
+                safe_extract_tar_fileobj(fobj, install_dir)
+            logger.info(f"Package {tarfile} extracted successfully.")
+        except Exception as e:
+            logger.error(f"Failed to extract tar package: {e}")
+            return False
+    finally:
+        os.close(fd)
     # 解压后，记录目录集合
     after_dirs = set([d for d in os.listdir(install_dir) if os.path.isdir(os.path.join(install_dir, d))])
     # 新增目录即为解压出的目录
