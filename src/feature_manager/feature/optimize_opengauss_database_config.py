@@ -132,8 +132,54 @@ class OptimizeOpenGaussDatabaseConfig(BaseFeature):
         logger.debug(f"Optimization Item {self.name} current config loaded from {self.config_path}")
         return self.model_dump()
 
+    @staticmethod
+    def _parse_cpu_segment(part):
+        """把 '0-3' / '5' 展开成核号列表；畸形输入返回空列表。"""
+        part = part.strip()
+        if not part:
+            return []
+        try:
+            if "-" in part:
+                lo_s, hi_s = part.split("-", 1)
+                lo, hi = int(lo_s), int(hi_s)
+                if lo > hi or hi - lo > 65536:
+                    # 上界异常大（如 0-999999999）视为畸形，避免展开成超大列表
+                    return []
+                return list(range(lo, hi + 1))
+            return [int(part)]
+        except ValueError:
+            return []
+
+    @staticmethod
+    def _format_cpu_set(cpus):
+        """[0,1,3,4] -> '0-1,3-4'。"""
+        cpus = sorted(set(cpus))
+        if not cpus:
+            return ""
+        chunks = []
+        start = prev = cpus[0]
+        for cpu in cpus[1:]:
+            if cpu == prev + 1:
+                prev = cpu
+                continue
+            chunks.append(str(start) if start == prev else f"{start}-{prev}")
+            start = prev = cpu
+        chunks.append(str(start) if start == prev else f"{start}-{prev}")
+        return ",".join(chunks)
+
+    @staticmethod
+    def _available_cpus():
+        """进程实际可用的 CPU 集合；非 Linux 平台回退到整机核数。"""
+        try:
+            cpus = sorted(os.sched_getaffinity(0))
+            if cpus:
+                return set(cpus)
+        except (AttributeError, OSError):
+            pass
+        return set(range(os.cpu_count() or 128))
+
     def _clamp_thread_pool_attr(self):
-        """thread_pool_attr 的 cpubind 最高核号超过实际核数时，clamp 到 cpu_count-1（防越界启动失败）。"""
+        """thread_pool_attr 的 cpubind 超出进程可用核时，按可用核集合裁剪（防越界启动失败）。"""
         tpa = getattr(self.params, "thread_pool_attr", None)
         if not tpa:
             return
@@ -141,27 +187,39 @@ class OptimizeOpenGaussDatabaseConfig(BaseFeature):
         match = re.search(r"cpubind:([\d,\-]+)", text)
         if not match:
             return
-        total = os.cpu_count() or 128
-        max_cpu = total - 1
-        over = False
-        for part in match.group(1).split(","):
-            part = part.strip()
-            if not part:
-                continue
-            ceiling = int(part.split("-")[1].rstrip()) if "-" in part else int(part)
-            if ceiling > max_cpu:
-                over = True
-                break
-        if not over:
+        available = self._available_cpus()
+        if not available:
             return
-        # clamp cpubind 上限到 max_cpu（保留格式：0-X）
+
+        kept = []
+        changed = False
+        for part in match.group(1).split(","):
+            segment = self._parse_cpu_segment(part)
+            if not segment:
+                # 畸形段原样保留，保持与原实现一致的容错度
+                if part.strip():
+                    kept.append(part.strip())
+                continue
+            usable = [cpu for cpu in segment if cpu in available]
+            if len(usable) == len(segment):
+                # 该段本就全部可用，保留用户原始写法
+                kept.append(part.strip())
+            else:
+                changed = True
+                if usable:
+                    kept.append(self._format_cpu_set(usable))
+        if not changed:
+            return
+
+        new_bind = ",".join(kept) or str(min(available))
         try:
-            new_bind = "0-{0}".format(max_cpu)
-            text = text.replace(match.group(1), new_bind, 1)
+            # 按捕获组位置精确替换，避免 replace() 命中前面的 thread_num/group_num 数字
+            start, end = match.span(1)
+            text = text[:start] + new_bind + text[end:]
             setattr(self.params, "thread_pool_attr", text)
             logger.warning(
-                f"thread_pool_attr cpubind {match.group(1)} exceeds {total} CPUs; "
-                f"clamped to {new_bind} to avoid DB start failure."
+                f"thread_pool_attr cpubind {match.group(1)} exceeds available CPUs "
+                f"({len(available)} available); clamped to {new_bind} to avoid DB start failure."
             )
         except Exception as e:
             logger.warning(f"Failed to clamp thread_pool_attr: {e}")
