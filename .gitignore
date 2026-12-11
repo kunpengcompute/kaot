@@ -90,11 +90,6 @@ Thumbs.db
 output/*
 !output/.gitkeep
 
-# WebUI runtime files (keep directory structure, ignore contents)
-webui/logs/*
-!webui/logs/.gitkeep
-webui/__pycache__/
-
 # Temporary files
 *.log
 *.tmp
